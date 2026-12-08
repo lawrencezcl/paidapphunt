@@ -53,6 +53,20 @@ export const COPY = {
     digestSubtitle:
       'Receive weekly breakdowns of newly charting paid apps, cross-region arbitrage gaps, and 1–2 star hijack opportunities.',
     backToRadar: 'Back to Radar',
+    viewLeaderboard: 'Leaderboard',
+    viewMatrix: '6-Country Matrix',
+    colEstRev: 'Est. Rev/mo',
+    quickPeek: 'Quick Peek',
+    savedWatchlist: 'Saved',
+    allCategories: 'All Categories',
+    saveIdea: 'Save idea',
+    savedIdea: 'Saved',
+    matrixTitle: 'Cross-Country Arbitrage Matrix',
+    matrixSubtitle:
+      'Compare rank and local pricing across all 6 high-ARPU storefronts simultaneously. Empty cells mark open localization gaps.',
+    calculatorTitle: 'Indie Hijack Unit Economics',
+    calculatorSubtitle:
+      'Estimate how many buyers you need to hit your monthly net target after Apple’s 15% Small Business fee.',
   },
   zh: {
     navRadar: '榜单雷达',
@@ -106,5 +120,19 @@ export const COPY = {
     digestSubtitle:
       '每周一自动推送新上榜高利润付费工具、跨区套利信号与差评截胡实战方案。',
     backToRadar: '返回榜单雷达',
+    viewLeaderboard: '单区榜单',
+    viewMatrix: '6 区套利矩阵',
+    colEstRev: '估算月收入',
+    quickPeek: '速览截屏',
+    savedWatchlist: '已收藏',
+    allCategories: '全部分类',
+    saveIdea: '收藏灵感',
+    savedIdea: '已收藏',
+    matrixTitle: '6 大高付费区跨区排名与定价矩阵',
+    matrixSubtitle:
+      '同屏对比美/日/英/德/港/台六大区排名与本地定价，空白区域即为高潜本地化套利窗口。',
+    calculatorTitle: '独立开发变现回本测算器',
+    calculatorSubtitle:
+      '按苹果小型企业计划 15% 抽成，实时测算达到目标月净收入所需的日均与月均付费人数。',
   },
 } as const;

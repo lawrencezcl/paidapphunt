@@ -8,6 +8,7 @@ import { RadarView } from './components/RadarView';
 import { TeardownDetailView } from './components/TeardownDetailView';
 import { TeardownsDirectoryView } from './components/TeardownsDirectoryView';
 import { TopBar, type ActiveRoute } from './components/TopBar';
+import { useWatchlist } from './hooks/useWatchlist';
 import { api } from './lib/api';
 import type { Locale } from './lib/i18n';
 import type { AuthUser, CountryCode } from './types/radar';
@@ -44,6 +45,7 @@ export default function App() {
   );
   const [locale, setLocale] = useState<Locale>('en');
   const [darkMode, setDarkMode] = useState<boolean>(false);
+  const { savedIds, savedCount, isSaved, toggleSaved } = useWatchlist();
 
   // Auth & admin tokens kept strictly in React memory (never localStorage)
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -121,6 +123,8 @@ export default function App() {
             locale={locale}
             user={user}
             token={token}
+            isSaved={isSaved}
+            onToggleSave={toggleSaved}
             onBack={() => navigate('/')}
             onNavigateArsenal={() => navigate('/arsenal')}
             onRequireAuth={() => setAuthModalOpen(true)}
@@ -128,6 +132,9 @@ export default function App() {
         ) : route === 'teardowns' ? (
           <TeardownsDirectoryView
             locale={locale}
+            savedIds={savedIds}
+            savedCount={savedCount}
+            onToggleSave={toggleSaved}
             onOpenTeardown={(slug) => navigate(`/teardown/${slug}`)}
             onOpenAnalyze={() =>
               setAnalyzeState({ open: true, storeId: '', country: 'us' })
@@ -154,6 +161,9 @@ export default function App() {
           <RadarView
             locale={locale}
             darkMode={darkMode}
+            savedIds={savedIds}
+            savedCount={savedCount}
+            onToggleSave={toggleSaved}
             onToggleLocale={() =>
               setLocale((prev) => (prev === 'en' ? 'zh' : 'en'))
             }

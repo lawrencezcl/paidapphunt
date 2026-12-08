@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Bookmark,
   Check,
   Clock,
   ExternalLink,
@@ -24,6 +25,7 @@ import {
 } from '../lib/radar';
 import type { AuthUser, VoteType } from '../types/radar';
 import { AppIcon } from './AppIcon';
+import { IndieEconomicsCalculator } from './IndieEconomicsCalculator';
 import { ScreenshotGallery } from './ScreenshotGallery';
 
 function headingSlug(node: ReactNode): string {
@@ -45,6 +47,8 @@ interface TeardownDetailViewProps {
   locale: Locale;
   user: AuthUser | null;
   token: string | null;
+  isSaved: (appId: string) => boolean;
+  onToggleSave: (appId: string) => void;
   onBack: () => void;
   onNavigateArsenal: () => void;
   onRequireAuth: () => void;
@@ -55,6 +59,8 @@ export function TeardownDetailView({
   locale,
   user,
   token,
+  isSaved,
+  onToggleSave,
   onBack,
   onNavigateArsenal,
   onRequireAuth,
@@ -251,23 +257,39 @@ export function TeardownDetailView({
           </span>
         </nav>
 
-        <button
-          type="button"
-          onClick={handleCopyShareLink}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-500 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
-        >
-          {copiedLink ? (
-            <>
-              <Check className="h-3.5 w-3.5 text-emerald-600" />
-              Link Copied
-            </>
-          ) : (
-            <>
-              <Link2 className="h-3.5 w-3.5" />
-              Share Report
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onToggleSave(app.id)}
+            aria-pressed={isSaved(app.id)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+              isSaved(app.id)
+                ? 'border-blue-600 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-300'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-blue-500 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
+            }`}
+          >
+            <Bookmark className={`h-3.5 w-3.5 ${isSaved(app.id) ? 'fill-current' : ''}`} />
+            {isSaved(app.id) ? t.savedIdea : t.saveIdea}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCopyShareLink}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-500 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+          >
+            {copiedLink ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                Link Copied
+              </>
+            ) : (
+              <>
+                <Link2 className="h-3.5 w-3.5" />
+                Share Report
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Main 2-column Editorial Layout */}
@@ -767,6 +789,16 @@ export function TeardownDetailView({
               </a>
             )}
           </div>
+
+          {/* Interactive Indie Hijack Unit Economics Calculator */}
+          <IndieEconomicsCalculator
+            locale={locale}
+            appName={app.name}
+            defaultPriceUsd={
+              crossRegionPrices.find((p) => p.country === 'us' && p.price > 0)?.price ??
+              6.99
+            }
+          />
 
           {crossRegionPrices.length > 0 && (
             <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 dark:border-slate-800 dark:bg-slate-900">

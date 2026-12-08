@@ -130,12 +130,38 @@ export interface ChartRow extends DailyRanking {
   arbitrageSignal: string | null;
 }
 
+export interface CrossCountryMatrixRow {
+  app: AppRecord;
+  ranksByCountry: Partial<Record<CountryCode, number>>;
+  pricesByCountry: Partial<Record<CountryCode, string>>;
+  numericPriceUsdHint: number;
+  coveredMarketsCount: number;
+  bestRank: number;
+  bestCountry: CountryCode;
+  arbitrageSignal: string | null;
+}
+
+export interface RevenueEstimate {
+  lowUsd: number;
+  highUsd: number;
+  label: string;
+}
+
+export interface IndieBreakEvenResult {
+  netPerSaleUsd: number;
+  monthlyBuyersNeeded: number;
+  dailyBuyersNeeded: number;
+  appleFeeRate: number;
+}
+
 export interface RadarFilters {
   country: CountryCode;
   chartType: ChartType;
   localOnly: boolean;
   maxDifficulty: number | null; // e.g., 4 means <= 4
   monetization: MonetizationType | 'all';
+  genre?: string;
+  onlySaved?: boolean;
   onlyRisingOrNew: boolean;
   onlyWithTeardown: boolean;
   searchQuery: string;

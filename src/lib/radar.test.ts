@@ -4,8 +4,11 @@ import {
   AUTH_WALL_MARKER,
   applyRadarPreset,
   computeArbitrageSignal,
+  computeIndieBreakEven,
+  estimateMonthlyRevenueRange,
   estimateReadMinutes,
   extractMarkdownHeadings,
+  extractUniqueGenres,
   filterChartRows,
   formatRankDelta,
   isPublishedTeardown,
@@ -98,6 +101,8 @@ const baseFilters: RadarFilters = {
   localOnly: false,
   maxDifficulty: null,
   monetization: 'all',
+  genre: 'all',
+  onlySaved: false,
   onlyRisingOrNew: false,
   onlyWithTeardown: false,
   searchQuery: '',
@@ -127,6 +132,24 @@ test('filterChartRows enforces local_only and maxDifficulty filters', () => {
   });
   assert.equal(result.length, 1);
   assert.equal(result[0].app.id, 'ios_1');
+});
+
+test('filterChartRows supports genre and saved watchlist filters', () => {
+  const byGenre = filterChartRows(mockRows, {
+    ...baseFilters,
+    genre: 'Productivity',
+  });
+  assert.equal(byGenre.length, 1);
+  assert.equal(byGenre[0].app.id, 'ios_2');
+
+  const savedSet = new Set(['ios_1']);
+  const onlySaved = filterChartRows(
+    mockRows,
+    { ...baseFilters, onlySaved: true },
+    savedSet,
+  );
+  assert.equal(onlySaved.length, 1);
+  assert.equal(onlySaved[0].app.id, 'ios_1');
 });
 
 test('filterChartRows sorts NEW entries ahead of incremental rises when sorting by delta', () => {
@@ -199,3 +222,57 @@ test('applyRadarPreset configures weekend_solo filters accurately', () => {
   assert.equal(next.maxDifficulty, 4);
   assert.equal(next.sortBy, 'difficulty');
 });
+
+test('estimateMonthlyRevenueRange produces monotonic modeled USD ranges by rank and market', () => {
+  const usTop = estimateMonthlyRevenueRange({
+    rank: 1,
+    price: 9.99,
+    currency: 'USD',
+    monetizationType: 'paid_upfront',
+    ratingCount: 40_000,
+    country: 'us',
+  });
+  const usLower = estimateMonthlyRevenueRange({
+    rank: 15,
+    price: 9.99,
+    currency: 'USD',
+    monetizationType: 'paid_upfront',
+    ratingCount: 40_000,
+    country: 'us',
+  });
+  const hkTop = estimateMonthlyRevenueRange({
+    rank: 1,
+    price: 78,
+    currency: 'HKD',
+    monetizationType: 'paid_upfront',
+    ratingCount: 40_000,
+    country: 'hk',
+  });
+
+  assert.ok(usTop.lowUsd < usTop.highUsd);
+  assert.ok(usTop.highUsd > usLower.highUsd);
+  assert.ok(usTop.highUsd > hkTop.highUsd);
+  assert.ok(usTop.label.endsWith('/mo'));
+});
+
+test('computeIndieBreakEven calculates daily and monthly buyers after Apple 15% fee', () => {
+  const result = computeIndieBreakEven({
+    priceUsd: 10,
+    targetMonthlyNetUsd: 3400,
+    appleFeeRate: 0.15,
+  });
+  assert.equal(result.netPerSaleUsd, 8.5);
+  assert.equal(result.monthlyBuyersNeeded, 400);
+  assert.equal(result.dailyBuyersNeeded, 13.3);
+});
+
+test('extractUniqueGenres returns deduplicated alphabetically sorted genres', () => {
+  const genres = extractUniqueGenres([
+    { primaryGenre: 'Utilities' },
+    { primaryGenre: 'Health & Fitness' },
+    { primaryGenre: 'Utilities' },
+    { primaryGenre: 'Productivity' },
+  ]);
+  assert.deepEqual(genres, ['Health & Fitness', 'Productivity', 'Utilities']);
+});
+

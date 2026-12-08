@@ -24,6 +24,7 @@ import type {
   BackendDependency,
   ChartType,
   CountryCode,
+  CrossCountryMatrixRow,
   DailyRanking,
   GithubTool,
   NewsletterPreference,
@@ -189,6 +190,86 @@ function buildChartRows(country: CountryCode, chartType: ChartType) {
     .sort((a, b) => a.rank - b.rank);
 }
 
+function buildCrossCountryMatrix(chartType: ChartType): CrossCountryMatrixRow[] {
+  const publishedByApp = new Map<string, TeardownRecord>();
+  for (const td of state.teardowns) {
+    if (isPublishedTeardown(td)) {
+      publishedByApp.set(td.appId, td);
+    }
+  }
+  const appMap = new Map<string, AppRecord>(
+    state.apps.map((a): [string, AppRecord] => {
+      const pub = publishedByApp.get(a.id);
+      return [
+        a.id,
+        {
+          ...a,
+          hasTeardown: Boolean(pub),
+          teardownSlug: pub?.slug,
+        },
+      ];
+    }),
+  );
+
+  const grouped = new Map<
+    string,
+    {
+      ranks: Partial<Record<CountryCode, number>>;
+      prices: Partial<Record<CountryCode, string>>;
+      usdHint: number;
+      bestRank: number;
+      bestCountry: CountryCode;
+    }
+  >();
+
+  for (const r of state.rankings) {
+    if (r.chartType !== chartType) continue;
+    const entry = grouped.get(r.appId) ?? {
+      ranks: {},
+      prices: {},
+      usdHint: 0,
+      bestRank: 999,
+      bestCountry: r.country,
+    };
+    entry.ranks[r.country] = r.rank;
+    entry.prices[r.country] = r.formattedPrice;
+    if (r.country === 'us' && r.price > 0) {
+      entry.usdHint = r.price;
+    } else if (entry.usdHint === 0 && r.price > 0) {
+      entry.usdHint = r.currency === 'JPY' ? Number((r.price / 152).toFixed(2)) : r.price;
+    }
+    if (r.rank < entry.bestRank) {
+      entry.bestRank = r.rank;
+      entry.bestCountry = r.country;
+    }
+    grouped.set(r.appId, entry);
+  }
+
+  const rows: CrossCountryMatrixRow[] = [];
+  for (const [appId, data] of grouped.entries()) {
+    const app = appMap.get(appId);
+    if (!app) continue;
+    rows.push({
+      app,
+      ranksByCountry: data.ranks,
+      pricesByCountry: data.prices,
+      numericPriceUsdHint: data.usdHint || 4.99,
+      coveredMarketsCount: Object.keys(data.ranks).length,
+      bestRank: data.bestRank,
+      bestCountry: data.bestCountry,
+      arbitrageSignal: computeArbitrageSignal(data.ranks),
+    });
+  }
+
+  rows.sort(
+    (a, b) =>
+      a.bestRank - b.bestRank ||
+      a.coveredMarketsCount - b.coveredMarketsCount ||
+      b.app.ratingCount - a.app.ratingCount,
+  );
+  return rows;
+}
+
 export async function onRequest(context: PagesContext): Promise<Response> {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -206,6 +287,18 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       country,
       chartType,
       rows: buildChartRows(country, chartType),
+      lastSyncedAt: state.lastAppleSyncAt,
+      totalTeardowns: state.teardowns.filter(isPublishedTeardown).length,
+    });
+  }
+
+  // 1B. GET /api/charts/matrix
+  if (method === 'GET' && path === '/api/charts/matrix') {
+    const tParam = (url.searchParams.get('chartType') || 'top_paid').toLowerCase();
+    const chartType: ChartType = isChartType(tParam) ? tParam : 'top_paid';
+    return jsonResponse({
+      chartType,
+      rows: buildCrossCountryMatrix(chartType),
       lastSyncedAt: state.lastAppleSyncAt,
       totalTeardowns: state.teardowns.filter(isPublishedTeardown).length,
     });

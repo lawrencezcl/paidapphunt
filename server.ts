@@ -54,6 +54,17 @@ async function startServer() {
     });
   });
 
+  // 1B. Six-Country Cross-Region Arbitrage Matrix
+  app.get('/api/charts/matrix', (req, res) => {
+    const chartTypeParam = String(req.query.chartType || 'top_paid').toLowerCase();
+    const chartType = isChartType(chartTypeParam) ? chartTypeParam : 'top_paid';
+    const data = radarStore.getCrossCountryMatrix(chartType);
+    res.json({
+      chartType,
+      ...data,
+    });
+  });
+
   // 2. Live Apple RSS Sync (manual trigger or cron webhook)
   app.post('/api/charts/sync', async (req, res) => {
     const countryParam = String(req.body?.country || 'us').toLowerCase();

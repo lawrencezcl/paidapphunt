@@ -19,6 +19,7 @@ import type {
   ChartRow,
   ChartType,
   CountryCode,
+  CrossCountryMatrixRow,
   DailyRanking,
   GithubTool,
   NewsletterPreference,
@@ -240,6 +241,97 @@ class RadarStore {
       })
       .filter((row): row is ChartRow => row !== null)
       .sort((a, b) => a.rank - b.rank);
+
+    return {
+      rows,
+      lastSyncedAt: this.state.lastAppleSyncAt,
+      totalTeardowns: publishedByApp.size,
+    };
+  }
+
+  public getCrossCountryMatrix(chartType: ChartType): {
+    rows: CrossCountryMatrixRow[];
+    lastSyncedAt: string;
+    totalTeardowns: number;
+  } {
+    const publishedByApp = new Map<string, TeardownRecord>();
+    for (const td of this.state.teardowns) {
+      if (isPublishedTeardown(td)) {
+        publishedByApp.set(td.appId, td);
+      }
+    }
+
+    const appMap = new Map<string, AppRecord>(
+      this.state.apps.map((a): [string, AppRecord] => {
+        const pub = publishedByApp.get(a.id);
+        return [
+          a.id,
+          {
+            ...a,
+            hasTeardown: Boolean(pub),
+            teardownSlug: pub?.slug,
+          },
+        ];
+      }),
+    );
+
+    const grouped = new Map<
+      string,
+      {
+        ranks: Partial<Record<CountryCode, number>>;
+        prices: Partial<Record<CountryCode, string>>;
+        usdHint: number;
+        bestRank: number;
+        bestCountry: CountryCode;
+      }
+    >();
+
+    for (const r of this.state.rankings) {
+      if (r.chartType !== chartType) continue;
+      const entry = grouped.get(r.appId) ?? {
+        ranks: {},
+        prices: {},
+        usdHint: 0,
+        bestRank: 999,
+        bestCountry: r.country,
+      };
+      entry.ranks[r.country] = r.rank;
+      entry.prices[r.country] = r.formattedPrice;
+      if (r.country === 'us' && r.price > 0) {
+        entry.usdHint = r.price;
+      } else if (entry.usdHint === 0 && r.price > 0) {
+        entry.usdHint = r.currency === 'JPY' ? Number((r.price / 152).toFixed(2)) : r.price;
+      }
+      if (r.rank < entry.bestRank) {
+        entry.bestRank = r.rank;
+        entry.bestCountry = r.country;
+      }
+      grouped.set(r.appId, entry);
+    }
+
+    const rows: CrossCountryMatrixRow[] = [];
+    for (const [appId, data] of grouped.entries()) {
+      const app = appMap.get(appId);
+      if (!app) continue;
+      const coveredMarketsCount = Object.keys(data.ranks).length;
+      rows.push({
+        app,
+        ranksByCountry: data.ranks,
+        pricesByCountry: data.prices,
+        numericPriceUsdHint: data.usdHint || 4.99,
+        coveredMarketsCount,
+        bestRank: data.bestRank,
+        bestCountry: data.bestCountry,
+        arbitrageSignal: computeArbitrageSignal(data.ranks),
+      });
+    }
+
+    rows.sort(
+      (a, b) =>
+        a.bestRank - b.bestRank ||
+        a.coveredMarketsCount - b.coveredMarketsCount ||
+        b.app.ratingCount - a.app.ratingCount,
+    );
 
     return {
       rows,

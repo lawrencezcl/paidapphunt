@@ -6,6 +6,7 @@ import type {
   ChartRow,
   ChartType,
   CountryCode,
+  CrossCountryMatrixRow,
   DailyRanking,
   GithubTool,
   GroundingSource,
@@ -25,6 +26,13 @@ export interface ChartsResponse {
   lastSyncedAt: string;
   totalTeardowns: number;
   syncedCount?: number;
+}
+
+export interface CrossCountryMatrixResponse {
+  chartType: ChartType;
+  rows: CrossCountryMatrixRow[];
+  lastSyncedAt: string;
+  totalTeardowns: number;
 }
 
 export interface TeardownSummary {
@@ -123,6 +131,11 @@ export const api = {
   getCharts: (country: CountryCode, chartType: ChartType) =>
     request<ChartsResponse>(
       `/api/charts?country=${encodeURIComponent(country)}&chartType=${encodeURIComponent(chartType)}`,
+    ),
+
+  getCrossCountryMatrix: (chartType: ChartType) =>
+    request<CrossCountryMatrixResponse>(
+      `/api/charts/matrix?chartType=${encodeURIComponent(chartType)}`,
     ),
 
   syncCharts: (country: CountryCode, chartType: ChartType) =>
