@@ -188,3 +188,50 @@ export interface NewsletterPreference {
   isActive: boolean;
   updatedAt: string;
 }
+
+export interface SiteSettings {
+  authWallEnabled: boolean;
+  featuredAppSlug: string;
+  defaultCountry: CountryCode;
+  announcementText: string;
+  announcementHref: string;
+  seoTagline: string;
+  updatedAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  action: string;
+  target: string;
+  detail: string;
+  actor: string;
+  createdAt: string;
+}
+
+export interface AdminUserSummary {
+  id: string;
+  email: string;
+  name: string;
+  handle: string;
+  createdAt: string;
+  voteCount: number;
+  commentCount: number;
+}
+
+export interface AdminOverviewStats {
+  totalApps: number;
+  iosApps: number;
+  androidApps: number;
+  editorialPublished: number;
+  editorialDrafts: number;
+  totalUsers: number;
+  totalComments: number;
+  totalSubscribers: number;
+  totalVotes: number;
+  totalViews: number;
+  lastAppleSyncAt: string;
+  lastGithubSyncAt: string;
+  localOnlyPct: number;
+  easySoloCount: number;
+}
+

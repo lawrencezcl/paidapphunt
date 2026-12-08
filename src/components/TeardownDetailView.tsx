@@ -50,25 +50,25 @@ function headingSlug(node: ReactNode): string {
 
 const VERDICT_ACCENT: Record<
   ForensicVerdictCode,
-  { border: string; label: string; score: string }
+  { surface: string; label: string; score: string }
 > = {
   PRIME_HIJACK: {
-    border: 'border-l-emerald-600 dark:border-l-emerald-400',
+    surface: 'border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/60 dark:bg-emerald-950/20',
     label: 'text-emerald-700 dark:text-emerald-400',
     score: 'text-emerald-700 dark:text-emerald-300',
   },
   ZOMBIE_GOLDMINE: {
-    border: 'border-l-amber-600 dark:border-l-amber-400',
+    surface: 'border-amber-200 bg-amber-50/40 dark:border-amber-900/60 dark:bg-amber-950/20',
     label: 'text-amber-700 dark:text-amber-400',
     score: 'text-amber-700 dark:text-amber-300',
   },
   NICHE_WEDGE: {
-    border: 'border-l-blue-600 dark:border-l-blue-400',
+    surface: 'border-blue-200 bg-blue-50/40 dark:border-blue-900/60 dark:bg-blue-950/20',
     label: 'text-blue-700 dark:text-blue-400',
     score: 'text-blue-700 dark:text-blue-300',
   },
   CRAFT_FORTRESS: {
-    border: 'border-l-slate-600 dark:border-l-slate-400',
+    surface: 'border-slate-200 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-900',
     label: 'text-slate-700 dark:text-slate-300',
     score: 'text-slate-800 dark:text-slate-200',
   },
@@ -398,7 +398,7 @@ export function TeardownDetailView({
           {verdict && (
             <section
               aria-label="Executive Forensic Verdict"
-              className={`rounded-xl border border-slate-200 border-l-4 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900 ${VERDICT_ACCENT[verdict.verdictCode].border}`}
+              className={`rounded-xl border p-5 sm:p-6 ${VERDICT_ACCENT[verdict.verdictCode].surface}`}
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <p

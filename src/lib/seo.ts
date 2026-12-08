@@ -70,6 +70,45 @@ export function buildStaticRouteSeo(
   const defaultOgImage = `${base}${DEFAULT_OG_IMAGE_PATH}`;
   const canonicalUrl = buildCanonicalUrl(pathname, base);
 
+  if (pathname === '/insights') {
+    const title = 'Paid App Market Intelligence Big Screen – PaidAppHunt';
+    const description =
+      'Interactive analytics dashboard across 1,000 paid iOS & Android apps: opportunity scatter matrix, category revenue breakdown, 6-market ARPU heatmap, and zombie cash cow radar.';
+    return {
+      title,
+      description,
+      canonicalUrl,
+      ogType: 'website',
+      ogImage: defaultOgImage,
+      ogImageAlt: 'PaidAppHunt Paid App Market Intelligence Dashboard',
+      robots: 'index, follow',
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'WebPage',
+            name: title,
+            url: canonicalUrl,
+            description,
+            isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: `${base}/` },
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Radar', item: `${base}/` },
+              {
+                '@type': 'ListItem',
+                position: 2,
+                name: 'Insights',
+                item: canonicalUrl,
+              },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
   if (pathname === '/teardowns') {
     const title = '1,000 Paid iOS & Android Teardowns – PaidAppHunt';
     const description =

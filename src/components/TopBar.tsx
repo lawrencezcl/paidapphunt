@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { COPY, type Locale } from '../lib/i18n';
 import type { AuthUser } from '../types/radar';
 
-export type ActiveRoute = 'radar' | 'teardowns' | 'arsenal' | 'digest' | 'admin';
+export type ActiveRoute = 'radar' | 'insights' | 'teardowns' | 'arsenal' | 'digest' | 'admin';
 
 interface TopBarProps {
   activeRoute: ActiveRoute;
@@ -27,9 +27,9 @@ export function TopBar({
 
   const navItems: Array<{ id: ActiveRoute; label: string; path: string }> = [
     { id: 'radar', label: t.navRadar, path: '/' },
+    { id: 'insights', label: t.navInsights, path: '/insights' },
     { id: 'teardowns', label: t.navTeardowns, path: '/teardowns' },
     { id: 'arsenal', label: t.navArsenal, path: '/arsenal' },
-    { id: 'digest', label: t.navDigest, path: '/digest' },
     { id: 'admin', label: t.navAdmin, path: '/admin' },
   ];
 

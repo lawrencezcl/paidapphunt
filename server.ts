@@ -79,6 +79,30 @@ async function startServer() {
     });
   });
 
+  // 1C. Executive Market Intelligence Big Screen (Aggregated across all 1,000 apps)
+  app.get('/api/intelligence', (req, res) => {
+    const platformParam = String(req.query.platform || 'all').toLowerCase();
+    const countryParam = String(req.query.country || 'all').toLowerCase();
+    const genre = String(req.query.genre || 'all');
+    const platform: PlatformFilter =
+      platformParam === 'ios' || platformParam === 'android' ? platformParam : 'all';
+    const country: CountryCode | 'all' =
+      countryParam !== 'all' && isCountryCode(countryParam) ? countryParam : 'all';
+    res.json(radarStore.getIntelligence({ platform, country, genre }));
+  });
+
+  // 1D. Global Command Palette Quick Search across 1,000 iOS + Android Apps
+  app.get('/api/search', (req, res) => {
+    const q = String(req.query.q || '');
+    const limit = Number(req.query.limit || 12) || 12;
+    res.json({ results: radarStore.searchCatalog(q, limit) });
+  });
+
+  // 1E. Public Site Settings (Featured spotlight, Auth Wall toggle, Announcement)
+  app.get('/api/settings', (_req, res) => {
+    res.json({ settings: radarStore.getSiteSettings() });
+  });
+
   // 2. Live Apple RSS Sync (manual trigger or cron webhook)
   app.post('/api/charts/sync', async (req, res) => {
     const countryParam = String(req.body?.country || 'us').toLowerCase();
@@ -149,7 +173,8 @@ async function startServer() {
 
     const token = extractBearerToken(req);
     const user = radarStore.getUserByToken(token);
-    const unlocked = Boolean(user);
+    const settings = radarStore.getSiteSettings();
+    const unlocked = !settings.authWallEnabled || Boolean(user);
     const split = splitTeardownMarkdown(found.teardown.markdownContent);
     const userVote = user
       ? radarStore.getUserVote(user.id, found.teardown.id)
@@ -389,6 +414,146 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  // Enterprise Admin Operations: Overview, Catalog CRUD, Promote, Community Moderation, Arsenal, Settings
+  app.get('/api/admin/overview', requireAdmin, (_req, res) => {
+    res.json(radarStore.getAdminOverview());
+  });
+
+  app.get('/api/admin/catalog', requireAdmin, (req, res) => {
+    const platformParam = String(req.query.platform || 'all').toLowerCase();
+    const platform: PlatformFilter =
+      platformParam === 'ios' || platformParam === 'android' ? platformParam : 'all';
+    const backendParam = String(req.query.backend || 'all');
+    const backend =
+      backendParam === 'local_only' ||
+      backendParam === 'light_cloud' ||
+      backendParam === 'heavy_backend'
+        ? backendParam
+        : 'all';
+    res.json(
+      radarStore.listCatalogForAdmin({
+        platform,
+        genre: String(req.query.genre || 'all'),
+        q: String(req.query.q || ''),
+        backend,
+        page: Number(req.query.page || 1) || 1,
+        limit: Number(req.query.limit || 25) || 25,
+      }),
+    );
+  });
+
+  app.patch('/api/admin/apps/:id', requireAdmin, (req, res) => {
+    const updated = radarStore.updateAppByAdmin(String(req.params.id || '').trim(), {
+      soloBuildDifficulty:
+        req.body?.soloBuildDifficulty !== undefined
+          ? Number(req.body.soloBuildDifficulty)
+          : undefined,
+      estimatedMvpWeeks:
+        req.body?.estimatedMvpWeeks !== undefined
+          ? Number(req.body.estimatedMvpWeeks)
+          : undefined,
+      backendDependency: req.body?.backendDependency,
+      monetizationType: req.body?.monetizationType,
+      primaryGenre: req.body?.primaryGenre,
+      descriptionSnippet: req.body?.descriptionSnippet,
+      priceUsd:
+        req.body?.priceUsd !== undefined ? Number(req.body.priceUsd) : undefined,
+    });
+    if (!updated) {
+      res.status(404).json({ error: 'App not found.' });
+      return;
+    }
+    res.json({ app: updated });
+  });
+
+  app.post('/api/admin/apps/bulk', requireAdmin, (req, res) => {
+    const appIds = Array.isArray(req.body?.appIds)
+      ? req.body.appIds.map((id: unknown) => String(id))
+      : [];
+    if (!appIds.length) {
+      res.status(400).json({ error: 'Select at least one app.' });
+      return;
+    }
+    const updatedCount = radarStore.bulkUpdateAppsByAdmin(appIds, {
+      backendDependency: req.body?.backendDependency,
+      soloBuildDifficulty:
+        req.body?.soloBuildDifficulty !== undefined
+          ? Number(req.body.soloBuildDifficulty)
+          : undefined,
+    });
+    res.json({ updatedCount });
+  });
+
+  app.post('/api/admin/teardowns/promote', requireAdmin, (req, res) => {
+    const appId = String(req.body?.appId || '').trim();
+    const promoted = radarStore.promoteCatalogAppToEditorial(appId);
+    if (!promoted) {
+      res.status(404).json({ error: 'Catalog app not found.' });
+      return;
+    }
+    res.status(201).json({ teardown: promoted });
+  });
+
+  app.get('/api/admin/community', requireAdmin, (_req, res) => {
+    res.json(radarStore.getAdminCommunity());
+  });
+
+  app.delete('/api/admin/comments/:id', requireAdmin, (req, res) => {
+    const ok = radarStore.deleteCommentByAdmin(String(req.params.id || '').trim());
+    if (!ok) {
+      res.status(404).json({ error: 'Comment not found.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/arsenal', requireAdmin, (req, res) => {
+    try {
+      const tool = radarStore.addGithubToolByAdmin({
+        repoFullName: String(req.body?.repoFullName || ''),
+        description: String(req.body?.description || ''),
+        primaryLanguage: String(req.body?.primaryLanguage || 'Swift'),
+        categoryTag: req.body?.categoryTag,
+        aiIndieUseCase: String(req.body?.aiIndieUseCase || ''),
+        stars: Number(req.body?.stars || 1200),
+      });
+      res.status(201).json({ tool });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to add repository.',
+      });
+    }
+  });
+
+  app.delete('/api/admin/arsenal/:repo', requireAdmin, (req, res) => {
+    const repo = decodeURIComponent(String(req.params.repo || ''));
+    const ok = radarStore.deleteGithubToolByAdmin(repo);
+    if (!ok) {
+      res.status(404).json({ error: 'Repository not found.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.patch('/api/admin/settings', requireAdmin, (req, res) => {
+    try {
+      const settings = radarStore.updateSiteSettings({
+        authWallEnabled: req.body?.authWallEnabled,
+        featuredAppSlug: req.body?.featuredAppSlug,
+        defaultCountry: req.body?.defaultCountry,
+        announcementText: req.body?.announcementText,
+        announcementHref: req.body?.announcementHref,
+        seoTagline: req.body?.seoTagline,
+        newPasscode: req.body?.newPasscode,
+      });
+      res.json({ settings });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to update settings.',
+      });
+    }
+  });
+
   // 6. Opportunity Voter (authenticated, per-user deduplicated)
   app.post('/api/teardowns/:id/vote', (req, res) => {
     const user = radarStore.getUserByToken(extractBearerToken(req));
@@ -555,6 +720,7 @@ async function startServer() {
 
     const entries = [
       { loc: `${baseUrl}/`, priority: '1.0', changefreq: 'daily' },
+      { loc: `${baseUrl}/insights`, priority: '0.95', changefreq: 'daily' },
       { loc: `${baseUrl}/teardowns`, priority: '0.9', changefreq: 'daily' },
       { loc: `${baseUrl}/arsenal`, priority: '0.8', changefreq: 'weekly' },
       { loc: `${baseUrl}/digest`, priority: '0.8', changefreq: 'weekly' },

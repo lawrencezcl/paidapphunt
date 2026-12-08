@@ -16,21 +16,28 @@ import {
   slugifyAppName,
   splitTeardownMarkdown,
 } from '../../src/lib/radar';
+import { buildIntelligenceDashboard } from '../../src/lib/intelligence';
 import {
   enrichEditorialTeardown,
   synthesizeDetailedTeardown,
 } from '../../src/lib/teardownSynthesizer';
 import type {
+  AdminOverviewStats,
+  AdminUserSummary,
   AppRecord,
+  AuditLogEntry,
   AuthUser,
   BackendDependency,
   ChartType,
   CountryCode,
   CrossCountryMatrixRow,
   DailyRanking,
+  GithubCategoryTag,
   GithubTool,
+  MonetizationType,
   NewsletterPreference,
   PlatformFilter,
+  SiteSettings,
   TeardownComment,
   TeardownRecord,
   TeardownStatus,
@@ -56,14 +63,53 @@ const state = {
   teardowns: structuredClone(SEED_TEARDOWNS) as TeardownRecord[],
   githubTools: structuredClone(FULL_CATALOG.githubTools) as GithubTool[],
   comments: structuredClone(SEED_COMMENTS) as TeardownComment[],
-  users: new Map<string, AuthUser & { passHash: string; salt: string }>(),
+  users: new Map<string, AuthUser & { passHash: string; salt: string; createdAt: string }>(),
   votes: new Map<string, Map<string, VoteType>>(),
   subscriptions: new Map<string, NewsletterPreference>(),
   adminPassHash: '' as string,
   adminPassSalt: '' as string,
   lastAppleSyncAt: `${SEED_SNAPSHOT_DATE}T02:00:00Z`,
   lastGithubSyncAt: `${SEED_SNAPSHOT_DATE}T02:05:00Z`,
+  settings: {
+    authWallEnabled: true,
+    featuredAppSlug: 'autosleep-track-sleep-on-watch-1164801111',
+    defaultCountry: 'us' as CountryCode,
+    announcementText: '',
+    announcementHref: '/insights',
+    seoTagline: 'Global Paid iOS & Android App Intelligence & Forensic Teardown Library',
+    updatedAt: `${SEED_SNAPSHOT_DATE}T02:00:00Z`,
+  } as SiteSettings,
+  auditLog: [
+    {
+      id: 'aud_seed_1',
+      action: 'CATALOG_INIT',
+      target: '1,000 Paid Apps',
+      detail: 'Loaded 500 iOS + 500 Android paid apps across 6 high-ARPU storefronts',
+      actor: 'system',
+      createdAt: `${SEED_SNAPSHOT_DATE}T02:00:00Z`,
+    },
+    {
+      id: 'aud_seed_2',
+      action: 'TEARDOWN_ENGINE',
+      target: 'Forensic Synthesizer',
+      detail: '6-section teardown engine online for 100% of catalog apps',
+      actor: 'system',
+      createdAt: `${SEED_SNAPSHOT_DATE}T02:05:00Z`,
+    },
+  ] as AuditLogEntry[],
 };
+
+function recordEdgeAudit(action: string, target: string, detail: string, actor = 'admin') {
+  state.auditLog.unshift({
+    id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    action,
+    target: target.slice(0, 120),
+    detail: detail.slice(0, 320),
+    actor,
+    createdAt: new Date().toISOString(),
+  });
+  if (state.auditLog.length > 100) state.auditLog.length = 100;
+}
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -1081,7 +1127,348 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       const idx = state.teardowns.findIndex((t) => t.id === id);
       if (idx < 0) return jsonResponse({ error: 'Teardown not found.' }, 404);
       state.teardowns.splice(idx, 1);
+      recordEdgeAudit('EDITORIAL_DELETE', id, 'Deleted custom editorial teardown');
       return jsonResponse({ ok: true });
+    }
+
+    if (method === 'GET' && path === '/api/admin/overview') {
+      const iosApps = state.apps.filter((a) => a.platform === 'ios').length;
+      const androidApps = state.apps.filter((a) => a.platform === 'android').length;
+      const published = state.teardowns.filter((t) => t.status === 'published').length;
+      const drafts = state.teardowns.filter((t) => t.status === 'draft').length;
+      const totalVotes = state.teardowns.reduce(
+        (s, t) => s + t.voteWorthBuilding + t.voteTooCrowded + t.voteBuildingNow,
+        0,
+      );
+      const totalViews = state.teardowns.reduce((s, t) => s + t.viewCount, 0);
+      const localCount = state.apps.filter((a) => a.backendDependency === 'local_only').length;
+      const easySoloCount = state.apps.filter((a) => a.soloBuildDifficulty <= 4).length;
+      const stats: AdminOverviewStats = {
+        totalApps: state.apps.length,
+        iosApps,
+        androidApps,
+        editorialPublished: published,
+        editorialDrafts: drafts,
+        totalUsers: state.users.size,
+        totalComments: state.comments.length,
+        totalSubscribers: 412 + state.subscriptions.size,
+        totalVotes,
+        totalViews,
+        lastAppleSyncAt: state.lastAppleSyncAt,
+        lastGithubSyncAt: state.lastGithubSyncAt,
+        localOnlyPct: state.apps.length ? Math.round((localCount / state.apps.length) * 100) : 0,
+        easySoloCount,
+      };
+      return jsonResponse({
+        stats,
+        auditLog: state.auditLog.slice(0, 30),
+        settings: { ...state.settings },
+      });
+    }
+
+    if (method === 'GET' && path === '/api/admin/catalog') {
+      const pParam = (url.searchParams.get('platform') || 'all').toLowerCase();
+      const platform: PlatformFilter =
+        pParam === 'ios' || pParam === 'android' ? pParam : 'all';
+      const genre = (url.searchParams.get('genre') || 'all').trim();
+      const bParam = url.searchParams.get('backend') || 'all';
+      const backend =
+        bParam === 'local_only' || bParam === 'light_cloud' || bParam === 'heavy_backend'
+          ? bParam
+          : 'all';
+      const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+      const pageNum = Number(url.searchParams.get('page') || 1) || 1;
+      const limitNum = Math.min(100, Math.max(10, Number(url.searchParams.get('limit') || 25) || 25));
+
+      const primaryRank = new Map<string, DailyRanking>();
+      for (const r of state.rankings) {
+        const prev = primaryRank.get(r.appId);
+        if (!prev || r.country === 'us') primaryRank.set(r.appId, r);
+      }
+      const genres = Array.from(new Set(state.apps.map((a) => a.primaryGenre))).sort((a, b) =>
+        a.localeCompare(b),
+      );
+      const filtered = state.apps
+        .filter((a) => {
+          if (platform !== 'all' && a.platform !== platform) return false;
+          if (genre !== 'all' && a.primaryGenre !== genre) return false;
+          if (backend !== 'all' && a.backendDependency !== backend) return false;
+          if (q) {
+            const hay = `${a.name} ${a.developer} ${a.primaryGenre} ${a.storeId}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => b.ratingCount - a.ratingCount);
+
+      const total = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(total / limitNum));
+      const page = Math.min(totalPages, Math.max(1, pageNum));
+      const start = (page - 1) * limitNum;
+
+      return jsonResponse({
+        apps: filtered.slice(start, start + limitNum).map((a) => {
+          const rank = primaryRank.get(a.id);
+          return {
+            ...a,
+            primaryPriceUsd: rank?.price ?? 4.99,
+            formattedPrice: rank?.formattedPrice ?? '$4.99',
+          };
+        }),
+        total,
+        page,
+        totalPages,
+        genres,
+      });
+    }
+
+    const adminAppMatch = path.match(/^\/api\/admin\/apps\/([^/]+)$/);
+    if (method === 'PATCH' && adminAppMatch) {
+      const appId = decodeURIComponent(adminAppMatch[1]);
+      const app = state.apps.find((a) => a.id === appId);
+      if (!app) return jsonResponse({ error: 'App not found.' }, 404);
+      const patch = (await request.json().catch(() => ({}))) as {
+        soloBuildDifficulty?: number;
+        estimatedMvpWeeks?: number;
+        backendDependency?: BackendDependency;
+        monetizationType?: MonetizationType;
+        primaryGenre?: string;
+        descriptionSnippet?: string;
+        priceUsd?: number;
+      };
+      if (typeof patch.soloBuildDifficulty === 'number' && Number.isFinite(patch.soloBuildDifficulty)) {
+        app.soloBuildDifficulty = Math.min(10, Math.max(1, Math.round(patch.soloBuildDifficulty)));
+      }
+      if (typeof patch.estimatedMvpWeeks === 'number' && Number.isFinite(patch.estimatedMvpWeeks)) {
+        app.estimatedMvpWeeks = Math.min(52, Math.max(1, Math.round(patch.estimatedMvpWeeks)));
+      }
+      if (
+        patch.backendDependency === 'local_only' ||
+        patch.backendDependency === 'light_cloud' ||
+        patch.backendDependency === 'heavy_backend'
+      ) {
+        app.backendDependency = patch.backendDependency;
+      }
+      if (
+        patch.monetizationType === 'paid_upfront' ||
+        patch.monetizationType === 'subscription' ||
+        patch.monetizationType === 'freemium_iap'
+      ) {
+        app.monetizationType = patch.monetizationType;
+      }
+      if (typeof patch.primaryGenre === 'string' && patch.primaryGenre.trim()) {
+        app.primaryGenre = patch.primaryGenre.trim().slice(0, 60);
+      }
+      if (typeof patch.descriptionSnippet === 'string') {
+        app.descriptionSnippet = patch.descriptionSnippet.trim().slice(0, 600);
+      }
+      if (typeof patch.priceUsd === 'number' && Number.isFinite(patch.priceUsd) && patch.priceUsd > 0 && patch.priceUsd <= 999) {
+        const cleanPrice = Number(patch.priceUsd.toFixed(2));
+        const formatted = `$${cleanPrice.toFixed(2)}`;
+        let updatedAny = false;
+        for (const r of state.rankings) {
+          if (r.appId === app.id && r.country === 'us') {
+            r.price = cleanPrice;
+            r.formattedPrice = formatted;
+            updatedAny = true;
+          }
+        }
+        if (!updatedAny) {
+          for (const r of state.rankings) {
+            if (r.appId === app.id) {
+              r.price = cleanPrice;
+              r.formattedPrice = formatted;
+              break;
+            }
+          }
+        }
+      }
+      recordEdgeAudit('APP_EDIT', app.name, `Diff ${app.soloBuildDifficulty}/10 · ${app.estimatedMvpWeeks}w · ${app.backendDependency}`);
+      const rank =
+        state.rankings.find((r) => r.appId === app.id && r.country === 'us') ??
+        state.rankings.find((r) => r.appId === app.id);
+      return jsonResponse({
+        app: {
+          ...app,
+          primaryPriceUsd: rank?.price ?? 4.99,
+          formattedPrice: rank?.formattedPrice ?? '$4.99',
+        },
+      });
+    }
+
+    if (method === 'POST' && path === '/api/admin/apps/bulk') {
+      const body = (await request.json().catch(() => ({}))) as {
+        appIds?: string[];
+        backendDependency?: BackendDependency;
+        soloBuildDifficulty?: number;
+      };
+      const ids = new Set(Array.isArray(body.appIds) ? body.appIds.map(String) : []);
+      if (!ids.size) return jsonResponse({ error: 'Select at least one app.' }, 400);
+      let updatedCount = 0;
+      for (const app of state.apps) {
+        if (!ids.has(app.id)) continue;
+        if (
+          body.backendDependency === 'local_only' ||
+          body.backendDependency === 'light_cloud' ||
+          body.backendDependency === 'heavy_backend'
+        ) {
+          app.backendDependency = body.backendDependency;
+        }
+        if (typeof body.soloBuildDifficulty === 'number' && Number.isFinite(body.soloBuildDifficulty)) {
+          app.soloBuildDifficulty = Math.min(10, Math.max(1, Math.round(body.soloBuildDifficulty)));
+        }
+        updatedCount += 1;
+      }
+      recordEdgeAudit('CATALOG_BULK_EDIT', `${updatedCount} Apps`, 'Bulk updated catalog attributes');
+      return jsonResponse({ updatedCount });
+    }
+
+    if (method === 'POST' && path === '/api/admin/teardowns/promote') {
+      const body = (await request.json().catch(() => ({}))) as { appId?: string };
+      const app = state.apps.find((a) => a.id === String(body.appId || ''));
+      if (!app) return jsonResponse({ error: 'Catalog app not found.' }, 404);
+      const existing = state.teardowns.find((t) => t.appId === app.id);
+      if (existing) return jsonResponse({ teardown: { ...existing, app } }, 201);
+      const appRankings = state.rankings.filter((r) => r.appId === app.id);
+      const synthesized = synthesizeDetailedTeardown(app, appRankings);
+      state.teardowns.unshift(synthesized);
+      recordEdgeAudit('EDITORIAL_PROMOTE', app.name, 'Promoted catalog teardown into Editorial Workbench');
+      return jsonResponse({ teardown: { ...synthesized, app } }, 201);
+    }
+
+    if (method === 'GET' && path === '/api/admin/community') {
+      const titleByTdId = new Map(state.teardowns.map((t) => [t.id, t.title]));
+      const commentCountByHandle = new Map<string, number>();
+      for (const c of state.comments) {
+        commentCountByHandle.set(c.authorHandle, (commentCountByHandle.get(c.authorHandle) ?? 0) + 1);
+      }
+      const users: AdminUserSummary[] = Array.from(state.users.values()).map((u) => ({
+        id: u.id,
+        email: u.email,
+        name: u.name,
+        handle: u.handle,
+        createdAt: u.createdAt,
+        voteCount: state.votes.get(u.id)?.size ?? 0,
+        commentCount: commentCountByHandle.get(u.handle) ?? 0,
+      }));
+      const comments = state.comments.map((c) => ({
+        ...c,
+        teardownTitle: titleByTdId.get(c.teardownId) ?? c.teardownId,
+      }));
+      const subscribers = Array.from(state.subscriptions.values()).sort((a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt),
+      );
+      return jsonResponse({ users, comments, subscribers });
+    }
+
+    const delCommentMatch = path.match(/^\/api\/admin\/comments\/([^/]+)$/);
+    if (method === 'DELETE' && delCommentMatch) {
+      const id = decodeURIComponent(delCommentMatch[1]);
+      const idx = state.comments.findIndex((c) => c.id === id);
+      if (idx < 0) return jsonResponse({ error: 'Comment not found.' }, 404);
+      const [removed] = state.comments.splice(idx, 1);
+      recordEdgeAudit('COMMENT_MODERATE', removed.authorHandle, `Removed comment "${removed.body.slice(0, 60)}"`);
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === 'POST' && path === '/api/admin/arsenal') {
+      const body = (await request.json().catch(() => ({}))) as {
+        repoFullName?: string;
+        description?: string;
+        primaryLanguage?: string;
+        categoryTag?: GithubCategoryTag;
+        aiIndieUseCase?: string;
+        stars?: number;
+      };
+      const cleanRepo = String(body.repoFullName || '')
+        .trim()
+        .replace(/^https?:\/\/github\.com\//i, '')
+        .replace(/\/+$/, '');
+      if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(cleanRepo)) {
+        return jsonResponse(
+          { error: 'Repository must be formatted as owner/repo (e.g. groue/GRDB.swift).' },
+          400,
+        );
+      }
+      const tool: GithubTool = {
+        repoFullName: cleanRepo,
+        htmlUrl: `https://github.com/${cleanRepo}`,
+        description: String(body.description || '').trim().slice(0, 260) || 'Curated open-source indie library.',
+        stars: Math.max(0, Math.round(Number(body.stars) || 1200)),
+        recentStarGrowth: 85,
+        primaryLanguage: String(body.primaryLanguage || 'Swift').trim().slice(0, 30),
+        categoryTag: body.categoryTag || 'local-db',
+        aiIndieUseCase:
+          String(body.aiIndieUseCase || '').trim().slice(0, 280) ||
+          'Accelerates solo mobile MVP implementation.',
+        matchedTeardownSlugs: [],
+        lastSyncedAt: new Date().toISOString(),
+      };
+      state.githubTools = [
+        tool,
+        ...state.githubTools.filter(
+          (t) => t.repoFullName.toLowerCase() !== cleanRepo.toLowerCase(),
+        ),
+      ];
+      recordEdgeAudit('ARSENAL_ADD', cleanRepo, `Added ${tool.primaryLanguage} repo (${tool.categoryTag})`);
+      return jsonResponse({ tool }, 201);
+    }
+
+    const delArsenalMatch = path.match(/^\/api\/admin\/arsenal\/(.+)$/);
+    if (method === 'DELETE' && delArsenalMatch) {
+      const repo = decodeURIComponent(delArsenalMatch[1]).toLowerCase();
+      const before = state.githubTools.length;
+      state.githubTools = state.githubTools.filter((t) => t.repoFullName.toLowerCase() !== repo);
+      if (state.githubTools.length === before) {
+        return jsonResponse({ error: 'Repository not found.' }, 404);
+      }
+      recordEdgeAudit('ARSENAL_REMOVE', repo, 'Removed repository from Indie Arsenal');
+      return jsonResponse({ ok: true });
+    }
+
+    if (method === 'PATCH' && path === '/api/admin/settings') {
+      const body = (await request.json().catch(() => ({}))) as Partial<SiteSettings> & {
+        newPasscode?: string;
+      };
+      const cur = state.settings;
+      if (typeof body.authWallEnabled === 'boolean') cur.authWallEnabled = body.authWallEnabled;
+      if (typeof body.featuredAppSlug === 'string' && body.featuredAppSlug.trim()) {
+        cur.featuredAppSlug = body.featuredAppSlug.trim().slice(0, 160);
+      }
+      if (body.defaultCountry && isCountryCode(body.defaultCountry)) {
+        cur.defaultCountry = body.defaultCountry;
+      }
+      if (typeof body.announcementText === 'string') {
+        cur.announcementText = body.announcementText.trim().slice(0, 200);
+      }
+      if (typeof body.announcementHref === 'string') {
+        const href = body.announcementHref.trim();
+        cur.announcementHref =
+          href.startsWith('/') || isSafeHttpUrl(href) ? href.slice(0, 200) : '/insights';
+      }
+      if (typeof body.seoTagline === 'string' && body.seoTagline.trim()) {
+        cur.seoTagline = body.seoTagline.trim().slice(0, 200);
+      }
+      if (typeof body.newPasscode === 'string' && body.newPasscode.trim()) {
+        const nextPass = body.newPasscode.trim();
+        if (nextPass.length < 6 || nextPass.length > 128) {
+          return jsonResponse(
+            { error: 'New admin passcode must be between 6 and 128 characters.' },
+            400,
+          );
+        }
+        const salt = crypto.randomUUID();
+        state.adminPassSalt = salt;
+        state.adminPassHash = await sha256Hex(`${salt}:${nextPass}`);
+        recordEdgeAudit('SECURITY_ROTATE', 'Admin Passcode', 'Updated studio passcode hash');
+      }
+      cur.updatedAt = new Date().toISOString();
+      recordEdgeAudit(
+        'SETTINGS_UPDATE',
+        'Site Configuration',
+        `Auth Wall: ${cur.authWallEnabled ? 'ON' : 'OFF'} · Featured: ${cur.featuredAppSlug}`,
+      );
+      return jsonResponse({ settings: { ...cur } });
     }
   }
 
@@ -1175,7 +1562,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
 
     const user = await verifyUserToken(request, secret);
-    const unlocked = Boolean(user);
+    const unlocked = Boolean(user) || !state.settings.authWallEnabled;
     const split = splitTeardownMarkdown(td.markdownContent);
     const userVote = user ? state.votes.get(user.id)?.get(td.id) ?? null : null;
     const matchedSet = new Set(
@@ -1274,7 +1661,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       name,
       handle,
     };
-    state.users.set(email, { ...user, passHash, salt });
+    state.users.set(email, { ...user, passHash, salt, createdAt: new Date().toISOString() });
     const token = await signUserToken(user, secret);
     return jsonResponse({ user, token }, 201);
   }
@@ -1341,6 +1728,63 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       },
       201,
     );
+  }
+
+  // 11. Public Market Intelligence Big Screen, Global Quick Search & Site Settings
+  if (method === 'GET' && path === '/api/intelligence') {
+    const pParam = (url.searchParams.get('platform') || 'all').toLowerCase();
+    const cParam = (url.searchParams.get('country') || 'all').toLowerCase();
+    const genre = url.searchParams.get('genre') || 'all';
+    const platform: PlatformFilter =
+      pParam === 'ios' || pParam === 'android' ? pParam : 'all';
+    const country: CountryCode | 'all' =
+      cParam !== 'all' && isCountryCode(cParam) ? cParam : 'all';
+    return jsonResponse(
+      buildIntelligenceDashboard(state.apps, state.rankings, { platform, country, genre }),
+    );
+  }
+
+  if (method === 'GET' && path === '/api/search') {
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const limit = Math.min(30, Math.max(1, Number(url.searchParams.get('limit') || 12) || 12));
+    const priceByApp = new Map<string, string>();
+    for (const r of state.rankings) {
+      if (!priceByApp.has(r.appId) || r.country === 'us') {
+        priceByApp.set(r.appId, r.formattedPrice);
+      }
+    }
+    const results = state.apps
+      .filter((a) => {
+        if (!q) return true;
+        return (
+          a.name.toLowerCase().includes(q) ||
+          a.developer.toLowerCase().includes(q) ||
+          a.primaryGenre.toLowerCase().includes(q) ||
+          a.storeId.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => b.ratingCount - a.ratingCount)
+      .slice(0, limit)
+      .map((a) => ({
+        appId: a.id,
+        name: a.name,
+        developer: a.developer,
+        platform: a.platform,
+        primaryGenre: a.primaryGenre,
+        storeId: a.storeId,
+        slug: a.teardownSlug || slugifyAppName(a.name, a.storeId, a.platform),
+        iconUrl: a.iconUrl,
+        iconAccent: a.iconAccent,
+        averageRating: a.averageRating,
+        ratingCount: a.ratingCount,
+        formattedPrice: priceByApp.get(a.id) || '$4.99',
+        soloBuildDifficulty: a.soloBuildDifficulty,
+      }));
+    return jsonResponse({ results });
+  }
+
+  if (method === 'GET' && path === '/api/settings') {
+    return jsonResponse({ settings: { ...state.settings } });
   }
 
   return jsonResponse({ error: 'API route not found.' }, 404);

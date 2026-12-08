@@ -18,6 +18,7 @@ export async function onRequest(): Promise<Response> {
 
   const entries: Array<{ loc: string; priority: string; changefreq: string }> = [
     { loc: `${baseUrl}/`, priority: '1.0', changefreq: 'daily' },
+    { loc: `${baseUrl}/insights`, priority: '0.95', changefreq: 'daily' },
     { loc: `${baseUrl}/teardowns`, priority: '0.9', changefreq: 'daily' },
     { loc: `${baseUrl}/arsenal`, priority: '0.8', changefreq: 'weekly' },
     { loc: `${baseUrl}/digest`, priority: '0.8', changefreq: 'weekly' },

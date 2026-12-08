@@ -1,9 +1,12 @@
+import { ArrowUpRight, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { AdminStudioView } from './components/AdminStudioView';
 import { AnalyzeAppModal } from './components/AnalyzeAppModal';
 import { ArsenalView } from './components/ArsenalView';
 import { AuthModal } from './components/AuthModal';
+import { CommandPalette } from './components/CommandPalette';
 import { DigestView } from './components/DigestView';
+import { IntelligenceDashboardView } from './components/IntelligenceDashboardView';
 import { RadarView } from './components/RadarView';
 import { TeardownDetailView } from './components/TeardownDetailView';
 import { TeardownsDirectoryView } from './components/TeardownsDirectoryView';
@@ -12,7 +15,7 @@ import { useWatchlist } from './hooks/useWatchlist';
 import { api } from './lib/api';
 import type { Locale } from './lib/i18n';
 import { applyDocumentSeo, buildStaticRouteSeo } from './lib/seo';
-import type { AuthUser, CountryCode } from './types/radar';
+import type { AuthUser, CountryCode, SiteSettings } from './types/radar';
 
 function parsePath(pathname: string): {
   route: ActiveRoute;
@@ -24,6 +27,9 @@ function parsePath(pathname: string): {
       '',
     );
     if (slug) return { route: 'teardowns', teardownSlug: slug };
+  }
+  if (pathname === '/insights') {
+    return { route: 'insights', teardownSlug: null };
   }
   if (pathname === '/teardowns') {
     return { route: 'teardowns', teardownSlug: null };
@@ -53,6 +59,10 @@ export default function App() {
   const [token, setToken] = useState<string | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
 
+  const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
+  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [analyzeState, setAnalyzeState] = useState<{
     open: boolean;
@@ -66,6 +76,28 @@ export default function App() {
     document.documentElement.classList.toggle('dark', darkMode);
   }, [darkMode]);
 
+  // Fetch public site settings (announcement bar, featured spotlight, default storefront)
+  useEffect(() => {
+    api
+      .getSiteSettings()
+      .then((res) => setSiteSettings(res.settings))
+      .catch(() => {
+        // Non-blocking fallback
+      });
+  }, []);
+
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   useEffect(() => {
     const onPopState = () => {
       setPathname(window.location.pathname || '/');
@@ -76,7 +108,6 @@ export default function App() {
 
   useEffect(() => {
     if (teardownSlug) {
-      // TeardownDetailView applies full Article + SoftwareApplication SEO once loaded
       document.title = `${teardownSlug.split(/-(?:ios|aos)-/)[0]} Teardown – PaidAppHunt`;
       return;
     }
@@ -101,6 +132,11 @@ export default function App() {
     setToken(null);
   };
 
+  const isWideWorkspace = !teardownSlug && (route === 'insights' || route === 'admin');
+  const showAnnouncement = Boolean(
+    siteSettings?.announcementText?.trim() && !announcementDismissed && route !== 'admin',
+  );
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
       <TopBar
@@ -112,7 +148,41 @@ export default function App() {
         onSignOut={handleSignOut}
       />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8">
+      {showAnnouncement && siteSettings && (
+        <div className="border-b border-blue-200/80 bg-blue-50/80 px-4 py-2 text-xs text-blue-950 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-100">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+            <a
+              href={siteSettings.announcementHref || '/insights'}
+              onClick={(e) => {
+                if ((siteSettings.announcementHref || '').startsWith('/')) {
+                  e.preventDefault();
+                  navigate(siteSettings.announcementHref || '/insights');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 font-medium hover:underline"
+            >
+              <span>{siteSettings.announcementText}</span>
+              <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+            </a>
+            <button
+              type="button"
+              aria-label="Dismiss announcement"
+              onClick={() => setAnnouncementDismissed(true)}
+              className="rounded p-0.5 text-blue-700 hover:bg-blue-100 dark:text-blue-300 dark:hover:bg-blue-900/60"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <main
+        className={
+          isWideWorkspace
+            ? 'w-full flex-1'
+            : 'mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8'
+        }
+      >
         {teardownSlug ? (
           <TeardownDetailView
             slug={teardownSlug}
@@ -127,6 +197,13 @@ export default function App() {
             onRunLiveAudit={(storeId, country) =>
               setAnalyzeState({ open: true, storeId, country })
             }
+          />
+        ) : route === 'insights' ? (
+          <IntelligenceDashboardView
+            locale={locale}
+            onOpenTeardown={(slug) => navigate(`/teardown/${slug}`)}
+            onOpenCommandPalette={() => setCommandOpen(true)}
+            onBackToRadar={() => navigate('/')}
           />
         ) : route === 'teardowns' ? (
           <TeardownsDirectoryView
@@ -155,6 +232,10 @@ export default function App() {
             adminToken={adminToken}
             onAdminTokenChange={setAdminToken}
             onOpenPublicTeardown={(slug) => navigate(`/teardown/${slug}`)}
+            onSiteSettingsUpdated={(next) => {
+              setSiteSettings(next);
+              setAnnouncementDismissed(false);
+            }}
           />
         ) : (
           <RadarView
@@ -162,12 +243,16 @@ export default function App() {
             darkMode={darkMode}
             savedIds={savedIds}
             savedCount={savedCount}
+            featuredAppSlug={siteSettings?.featuredAppSlug}
+            defaultCountry={siteSettings?.defaultCountry}
             onToggleSave={toggleSaved}
             onToggleLocale={() =>
               setLocale((prev) => (prev === 'en' ? 'zh' : 'en'))
             }
             onToggleDarkMode={() => setDarkMode((prev) => !prev)}
             onOpenTeardown={(slug) => navigate(`/teardown/${slug}`)}
+            onOpenInsights={() => navigate('/insights')}
+            onOpenCommandPalette={() => setCommandOpen(true)}
             onOpenAnalyze={(storeId = '', country = 'us') =>
               setAnalyzeState({ open: true, storeId, country })
             }
@@ -178,7 +263,7 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white py-6 dark:border-slate-800 dark:bg-slate-950">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 text-xs text-slate-500 sm:flex-row sm:px-6 lg:px-8 dark:text-slate-400">
           <p>© 2026 PaidAppHunt (paidapphunt.icu) · Global Paid App Intelligence for Indie Builders</p>
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-5">
             <a
               href="/"
               onClick={(e) => {
@@ -188,6 +273,16 @@ export default function App() {
               className="hover:text-slate-900 dark:hover:text-white"
             >
               Radar
+            </a>
+            <a
+              href="/insights"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/insights');
+              }}
+              className="hover:text-slate-900 dark:hover:text-white"
+            >
+              Insights
             </a>
             <a
               href="/teardowns"
@@ -210,6 +305,16 @@ export default function App() {
               Arsenal
             </a>
             <a
+              href="/digest"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/digest');
+              }}
+              className="hover:text-slate-900 dark:hover:text-white"
+            >
+              Digest
+            </a>
+            <a
               href="/admin"
               onClick={(e) => {
                 e.preventDefault();
@@ -228,6 +333,17 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      <CommandPalette
+        open={commandOpen}
+        locale={locale}
+        darkMode={darkMode}
+        onClose={() => setCommandOpen(false)}
+        onNavigate={navigate}
+        onToggleDarkMode={() => setDarkMode((prev) => !prev)}
+        onToggleLocale={() => setLocale((prev) => (prev === 'en' ? 'zh' : 'en'))}
+        onOpenAnalyze={() => setAnalyzeState({ open: true, storeId: '', country: 'us' })}
+      />
 
       <AuthModal
         open={authModalOpen}

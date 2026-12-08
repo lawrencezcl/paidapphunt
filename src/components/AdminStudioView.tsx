@@ -2,20 +2,25 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Database,
   ExternalLink,
   Eye,
   FileEdit,
   Globe,
   ImagePlus,
+  LayoutDashboard,
   Loader2,
   Lock,
   LogOut,
   Plus,
   RefreshCw,
   Save,
+  Settings,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Users,
+  Wrench,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Markdown from 'react-markdown';
@@ -34,21 +39,38 @@ import type {
   AppRecord,
   BackendDependency,
   CountryCode,
+  SiteSettings,
 } from '../types/radar';
 import { AppIcon } from './AppIcon';
 import { ScreenshotGallery } from './ScreenshotGallery';
+import { AdminCatalogPanel } from './admin/AdminCatalogPanel';
+import { AdminCommunityPanel } from './admin/AdminCommunityPanel';
+import { AdminOverviewPanel } from './admin/AdminOverviewPanel';
+import { AdminPipelinesPanel } from './admin/AdminPipelinesPanel';
+import { AdminSettingsPanel } from './admin/AdminSettingsPanel';
+
+type AdminModule =
+  | 'overview'
+  | 'editorial'
+  | 'catalog'
+  | 'community'
+  | 'pipelines'
+  | 'settings';
 
 interface AdminStudioViewProps {
   adminToken: string | null;
   onAdminTokenChange: (token: string | null) => void;
   onOpenPublicTeardown: (slug: string) => void;
+  onSiteSettingsUpdated?: (next: SiteSettings) => void;
 }
 
 export function AdminStudioView({
   adminToken,
   onAdminTokenChange,
   onOpenPublicTeardown,
+  onSiteSettingsUpdated,
 }: AdminStudioViewProps) {
+  const [activeModule, setActiveModule] = useState<AdminModule>('overview');
   const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [passcode, setPasscode] = useState('');
@@ -91,7 +113,7 @@ export function AdminStudioView({
   // Check admin auth status
   useEffect(() => {
     let active = true;
-    setAuthLoading(true);
+    setAuthLoading((prev) => (authStatus ? false : prev));
     api
       .getAdminStatus(adminToken)
       .then((status) => {
@@ -113,6 +135,7 @@ export function AdminStudioView({
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adminToken, onAdminTokenChange]);
 
   const loadWorkspace = useCallback(
@@ -504,41 +527,205 @@ export function AdminStudioView({
 
   const previewSplit = splitTeardownMarkdown(draftMarkdown);
 
+  const navModules: Array<{
+    id: AdminModule;
+    label: string;
+    subtitle: string;
+    meta?: string;
+    icon: typeof LayoutDashboard;
+  }> = [
+    {
+      id: 'overview',
+      label: 'Operations Overview',
+      subtitle: 'Live platform KPIs, one-click sync controls, and persisted admin audit trail.',
+      icon: LayoutDashboard,
+    },
+    {
+      id: 'editorial',
+      label: 'Editorial Studio',
+      subtitle: 'Run deep Gemini teardowns, curate store screenshots, edit markdown, and publish.',
+      meta: `${counts.drafts}d / ${counts.published}p`,
+      icon: FileEdit,
+    },
+    {
+      id: 'catalog',
+      label: 'App Catalog (1,000)',
+      subtitle: 'Search, bulk-edit, adjust pricing & solo difficulty, or promote any app to Studio.',
+      meta: `${catalogApps.length || 1000}`,
+      icon: Database,
+    },
+    {
+      id: 'community',
+      label: 'Community & Users',
+      subtitle: 'Moderate developer comments, inspect registered accounts, and export digest subscribers.',
+      icon: Users,
+    },
+    {
+      id: 'pipelines',
+      label: 'Data Pipelines & Arsenal',
+      subtitle: 'Trigger per-country Apple RSS ingestion and manage GitHub Indie Arsenal repositories.',
+      icon: Wrench,
+    },
+    {
+      id: 'settings',
+      label: 'Site Settings',
+      subtitle: 'Configure Auth Wall gating, featured Radar spotlight, site announcement, and security.',
+      icon: Settings,
+    },
+  ];
+
+  const currentModule =
+    navModules.find((m) => m.id === activeModule) ?? navModules[0];
+
+  const handlePromotedFromCatalog = async (promoted: AdminTeardownItem) => {
+    await loadWorkspace(promoted.id);
+    setFilterTab('all');
+    setActiveModule('editorial');
+    setBanner({
+      kind: 'success',
+      text: `Promoted "${promoted.app.name}" into Editorial Studio. Edit copy or screenshots and click Save to customize.`,
+    });
+  };
+
   return (
-    <div className="space-y-6">
-      {/* Studio Header */}
-      <section className="flex flex-col gap-4 border-b border-slate-200 pb-6 lg:flex-row lg:items-end lg:justify-between dark:border-slate-800">
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Admin Editorial Studio ·{' '}
-            <span className="font-mono tabular-nums text-amber-700 dark:text-amber-400">
-              {counts.drafts} drafts awaiting review
-            </span>{' '}
-            ·{' '}
-            <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-              {counts.published} published live
-            </span>
-          </p>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl dark:text-white">
-            AI Analysis Review &amp; Publishing Desk
-          </h1>
-          <p className="max-w-2xl text-sm text-slate-600 dark:text-slate-400">
-            Run deep Gemini reverse-engineering on any iOS app, inspect the full 5-section passage and official App Store screenshots, edit copy, and selectively publish to paidapphunt.icu.
+    <div className="mx-auto flex min-h-[calc(100vh-8rem)] max-w-[1600px] flex-col lg:flex-row">
+      {/* Persistent 240px Enterprise Operations Left Sidebar */}
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex dark:border-slate-800 dark:bg-slate-900">
+        <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+          <div className="flex items-center gap-2 text-xs font-bold tracking-wider text-blue-600 uppercase dark:text-blue-400">
+            <ShieldCheck className="h-4 w-4" />
+            <span>PaidAppHunt Ops</span>
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Enterprise Admin Console
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleAdminSignOut}
-          className="inline-flex items-center gap-2 self-start rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 lg:self-auto dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-        >
-          <LogOut className="h-3.5 w-3.5" />
-          Lock Studio
-        </button>
-      </section>
+        <nav aria-label="Admin Console modules" className="flex-1 space-y-1 p-3">
+          {navModules.map((mod) => {
+            const Icon = mod.icon;
+            const active = activeModule === mod.id;
+            return (
+              <button
+                key={mod.id}
+                type="button"
+                onClick={() => setActiveModule(mod.id)}
+                className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
+                  active
+                    ? 'bg-slate-900 text-white dark:bg-blue-600'
+                    : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 truncate">
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{mod.label}</span>
+                </span>
+                {mod.meta && (
+                  <span
+                    className={`shrink-0 font-mono text-[10px] tabular-nums ${
+                      active ? 'text-slate-300 dark:text-blue-100' : 'text-slate-400'
+                    }`}
+                  >
+                    {mod.meta}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
 
-      {/* Run New Deep AI Analysis Panel */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="border-t border-slate-200 p-3 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={handleAdminSignOut}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Lock Admin Console
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Operations Viewport */}
+      <div className="min-w-0 flex-1 bg-slate-50 dark:bg-slate-950">
+        {/* Mobile Module Switcher */}
+        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200 bg-white px-4 py-2.5 lg:hidden dark:border-slate-800 dark:bg-slate-900">
+          {navModules.map((mod) => {
+            const active = activeModule === mod.id;
+            return (
+              <button
+                key={mod.id}
+                type="button"
+                onClick={() => setActiveModule(mod.id)}
+                className={`shrink-0 rounded-md px-3 py-1.5 text-xs font-medium ${
+                  active
+                    ? 'bg-slate-900 text-white dark:bg-blue-600'
+                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                {mod.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Contextual Breadcrumb Header */}
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-4 dark:border-slate-800 dark:bg-slate-900/70">
+          <div>
+            <p className="font-mono text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Admin Console / {currentModule.label}
+            </p>
+            <h1 className="mt-0.5 text-xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+              {currentModule.label}
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+              {currentModule.subtitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleAdminSignOut}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 lg:hidden dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Lock
+          </button>
+        </header>
+
+        <div className="p-4 sm:p-6">
+          {activeModule === 'overview' && adminToken && (
+            <AdminOverviewPanel
+              adminToken={adminToken}
+              onNavigateModule={(mod) => setActiveModule(mod)}
+            />
+          )}
+
+          {activeModule === 'catalog' && adminToken && (
+            <AdminCatalogPanel
+              adminToken={adminToken}
+              onPromotedToEditorial={handlePromotedFromCatalog}
+            />
+          )}
+
+          {activeModule === 'community' && adminToken && (
+            <AdminCommunityPanel adminToken={adminToken} />
+          )}
+
+          {activeModule === 'pipelines' && adminToken && (
+            <AdminPipelinesPanel adminToken={adminToken} />
+          )}
+
+          {activeModule === 'settings' && adminToken && (
+            <AdminSettingsPanel
+              adminToken={adminToken}
+              onSiteSettingsUpdated={onSiteSettingsUpdated}
+            />
+          )}
+
+          {activeModule === 'editorial' && (
+            <div className="space-y-6">
+              {/* Run New Deep AI Analysis Panel */}
+              <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
         <form
           onSubmit={handleRunAnalysis}
           className="flex flex-col gap-4 lg:flex-row lg:items-end"
@@ -1177,6 +1364,10 @@ export function AdminStudioView({
             </div>
           )}
         </section>
+      </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

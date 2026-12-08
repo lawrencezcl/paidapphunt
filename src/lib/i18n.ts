@@ -3,6 +3,7 @@ export type Locale = 'en' | 'zh';
 export const COPY = {
   en: {
     navRadar: 'Radar',
+    navInsights: 'Insights',
     navTeardowns: 'Teardowns',
     navArsenal: 'Arsenal',
     navDigest: 'Digest',
@@ -77,10 +78,11 @@ export const COPY = {
   },
   zh: {
     navRadar: '榜单雷达',
+    navInsights: '数据大屏',
     navTeardowns: '深度拆解',
     navArsenal: '开源军火库',
     navDigest: '每周内参',
-    navAdmin: '内容后台',
+    navAdmin: '运营后台',
     signIn: '登录解锁',
     signOut: '退出',
     heroTitle: '全球付费 iOS & Android App 逆向拆解情报站',

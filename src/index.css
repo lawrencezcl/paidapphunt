@@ -95,9 +95,8 @@
 .teardown-prose blockquote {
   margin: 1.4rem 0;
   padding: 1rem 1.25rem;
-  border-radius: 0 0.6rem 0.6rem 0;
-  border: 1px solid rgb(226 232 240);
-  border-left: 4px solid rgb(37 99 235);
+  border-radius: 0.65rem;
+  border: 1px solid rgb(203 213 225);
   background: rgb(248 250 252);
   color: rgb(30 41 59);
   font-size: 0.95rem;
@@ -109,8 +108,7 @@
 }
 
 .dark .teardown-prose blockquote {
-  border-color: rgb(30 41 59);
-  border-left-color: rgb(59 130 246);
+  border-color: rgb(51 65 85);
   background: rgb(15 23 42);
   color: rgb(226 232 240);
 }

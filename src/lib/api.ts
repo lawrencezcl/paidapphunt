@@ -1,6 +1,10 @@
+import type { IntelligenceDashboardData } from './intelligence';
 import type {
   AdminAuthStatus,
+  AdminOverviewStats,
+  AdminUserSummary,
   AppRecord,
+  AuditLogEntry,
   AuthUser,
   BackendDependency,
   ChartRow,
@@ -8,17 +12,61 @@ import type {
   CountryCode,
   CrossCountryMatrixRow,
   DailyRanking,
+  GithubCategoryTag,
   GithubTool,
   GroundingSource,
+  MonetizationType,
   NewsletterPreference,
   PainPoint,
   PlatformFilter,
+  SiteSettings,
   TeardownComment,
   TeardownRecord,
   TeardownStatus,
   TechStackBlueprint,
   VoteType,
 } from '../types/radar';
+
+export interface QuickSearchResult {
+  appId: string;
+  name: string;
+  developer: string;
+  platform: 'ios' | 'android';
+  primaryGenre: string;
+  storeId: string;
+  slug: string;
+  iconUrl: string;
+  iconAccent: string;
+  averageRating: number;
+  ratingCount: number;
+  formattedPrice: string;
+  soloBuildDifficulty: number;
+}
+
+export type AdminCatalogApp = AppRecord & {
+  primaryPriceUsd: number;
+  formattedPrice: string;
+};
+
+export interface AdminCatalogResponse {
+  apps: AdminCatalogApp[];
+  total: number;
+  page: number;
+  totalPages: number;
+  genres: string[];
+}
+
+export interface AdminCommunityResponse {
+  users: AdminUserSummary[];
+  comments: Array<TeardownComment & { teardownTitle?: string }>;
+  subscribers: NewsletterPreference[];
+}
+
+export interface AdminOverviewResponse {
+  stats: AdminOverviewStats;
+  auditLog: AuditLogEntry[];
+  settings: SiteSettings;
+}
 
 export interface CatalogTotals {
   all: number;
@@ -346,6 +394,149 @@ export const api = {
     request<{ ok: boolean }>(
       `/api/admin/teardowns/${encodeURIComponent(id)}`,
       { method: 'DELETE' },
+      adminToken,
+    ),
+
+  // Intelligence Big Screen, Global Command Search & Site Settings
+  getIntelligence: (params?: {
+    platform?: PlatformFilter;
+    country?: CountryCode | 'all';
+    genre?: string;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.platform && params.platform !== 'all') qs.set('platform', params.platform);
+    if (params?.country && params.country !== 'all') qs.set('country', params.country);
+    if (params?.genre && params.genre !== 'all') qs.set('genre', params.genre);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<IntelligenceDashboardData>(`/api/intelligence${suffix}`);
+  },
+
+  searchCatalog: (q: string, limit = 12) =>
+    request<{ results: QuickSearchResult[] }>(
+      `/api/search?q=${encodeURIComponent(q)}&limit=${limit}`,
+    ),
+
+  getSiteSettings: () => request<{ settings: SiteSettings }>('/api/settings'),
+
+  // Enterprise Admin Operations
+  getAdminOverview: (adminToken: string) =>
+    request<AdminOverviewResponse>('/api/admin/overview', {}, adminToken),
+
+  getAdminCatalog: (
+    params: {
+      platform?: PlatformFilter;
+      genre?: string;
+      backend?: BackendDependency | 'all';
+      q?: string;
+      page?: number;
+      limit?: number;
+    },
+    adminToken: string,
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.platform && params.platform !== 'all') qs.set('platform', params.platform);
+    if (params.genre && params.genre !== 'all') qs.set('genre', params.genre);
+    if (params.backend && params.backend !== 'all') qs.set('backend', params.backend);
+    if (params.q?.trim()) qs.set('q', params.q.trim());
+    if (params.page && params.page > 1) qs.set('page', String(params.page));
+    if (params.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<AdminCatalogResponse>(`/api/admin/catalog${suffix}`, {}, adminToken);
+  },
+
+  updateAdminApp: (
+    appId: string,
+    patch: {
+      soloBuildDifficulty?: number;
+      estimatedMvpWeeks?: number;
+      backendDependency?: BackendDependency;
+      monetizationType?: MonetizationType;
+      primaryGenre?: string;
+      descriptionSnippet?: string;
+      priceUsd?: number;
+    },
+    adminToken: string,
+  ) =>
+    request<{ app: AdminCatalogApp }>(
+      `/api/admin/apps/${encodeURIComponent(appId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+      adminToken,
+    ),
+
+  bulkUpdateAdminApps: (
+    appIds: string[],
+    patch: { backendDependency?: BackendDependency; soloBuildDifficulty?: number },
+    adminToken: string,
+  ) =>
+    request<{ updatedCount: number }>(
+      '/api/admin/apps/bulk',
+      {
+        method: 'POST',
+        body: JSON.stringify({ appIds, ...patch }),
+      },
+      adminToken,
+    ),
+
+  promoteAdminTeardown: (appId: string, adminToken: string) =>
+    request<{ teardown: AdminTeardownItem }>(
+      '/api/admin/teardowns/promote',
+      {
+        method: 'POST',
+        body: JSON.stringify({ appId }),
+      },
+      adminToken,
+    ),
+
+  getAdminCommunity: (adminToken: string) =>
+    request<AdminCommunityResponse>('/api/admin/community', {}, adminToken),
+
+  deleteAdminComment: (commentId: string, adminToken: string) =>
+    request<{ ok: boolean }>(
+      `/api/admin/comments/${encodeURIComponent(commentId)}`,
+      { method: 'DELETE' },
+      adminToken,
+    ),
+
+  addAdminArsenalTool: (
+    input: {
+      repoFullName: string;
+      description: string;
+      primaryLanguage: string;
+      categoryTag: GithubCategoryTag;
+      aiIndieUseCase: string;
+      stars?: number;
+    },
+    adminToken: string,
+  ) =>
+    request<{ tool: GithubTool }>(
+      '/api/admin/arsenal',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+      adminToken,
+    ),
+
+  deleteAdminArsenalTool: (repoFullName: string, adminToken: string) =>
+    request<{ ok: boolean }>(
+      `/api/admin/arsenal/${encodeURIComponent(repoFullName)}`,
+      { method: 'DELETE' },
+      adminToken,
+    ),
+
+  updateAdminSettings: (
+    patch: Partial<SiteSettings> & { newPasscode?: string },
+    adminToken: string,
+  ) =>
+    request<{ settings: SiteSettings }>(
+      '/api/admin/settings',
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
       adminToken,
     ),
 };

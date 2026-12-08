@@ -2,10 +2,12 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  BarChart3,
   Bookmark,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Command,
   Compass,
   Eye,
   Globe2,
@@ -48,10 +50,14 @@ interface RadarViewProps {
   darkMode: boolean;
   savedIds: ReadonlySet<string>;
   savedCount: number;
+  featuredAppSlug?: string;
+  defaultCountry?: CountryCode;
   onToggleSave: (appId: string) => void;
   onToggleLocale: () => void;
   onToggleDarkMode: () => void;
   onOpenTeardown: (slug: string) => void;
+  onOpenInsights?: () => void;
+  onOpenCommandPalette?: () => void;
   onOpenAnalyze: (storeId?: string, country?: CountryCode) => void;
 }
 
@@ -60,10 +66,14 @@ export function RadarView({
   darkMode,
   savedIds,
   savedCount,
+  featuredAppSlug,
+  defaultCountry,
   onToggleSave,
   onToggleLocale,
   onToggleDarkMode,
   onOpenTeardown,
+  onOpenInsights,
+  onOpenCommandPalette,
   onOpenAnalyze,
 }: RadarViewProps) {
   const t = COPY[locale];
@@ -71,7 +81,7 @@ export function RadarView({
   const [viewMode, setViewMode] = useState<RadarViewMode>('leaderboard');
 
   const [filters, setFilters] = useState<RadarFilters>({
-    country: 'us',
+    country: defaultCountry ?? 'us',
     chartType: 'top_paid',
     platform: 'all',
     localOnly: false,
@@ -137,10 +147,13 @@ export function RadarView({
   useEffect(() => {
     let active = true;
     api
-      .listTeardowns()
+      .listTeardowns({ limit: 30 })
       .then((res) => {
         if (!active) return;
         const pick =
+          (featuredAppSlug
+            ? res.teardowns.find((td) => td.slug === featuredAppSlug)
+            : undefined) ??
           res.teardowns.find((td) => (td.screenshots?.length ?? 0) >= 3) ??
           res.teardowns[0] ??
           null;
@@ -152,7 +165,7 @@ export function RadarView({
     return () => {
       active = false;
     };
-  }, []);
+  }, [featuredAppSlug]);
 
   useEffect(() => {
     let active = true;
@@ -384,6 +397,17 @@ export function RadarView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {onOpenInsights && (
+            <button
+              type="button"
+              onClick={onOpenInsights}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
+            >
+              <BarChart3 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              {locale === 'zh' ? '数据大屏' : 'Big Screen'}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => onOpenAnalyze('', filters.country)}
@@ -402,6 +426,18 @@ export function RadarView({
             <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
             {syncing ? t.syncing : t.syncLive}
           </button>
+
+          {onOpenCommandPalette && (
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              aria-label="Open Command Palette"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-mono text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <Command className="h-3.5 w-3.5 text-slate-400" />
+              <span>⌘K</span>
+            </button>
+          )}
 
           <button
             type="button"
