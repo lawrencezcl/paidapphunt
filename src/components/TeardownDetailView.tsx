@@ -10,6 +10,7 @@ import {
   Lock,
   MessageSquare,
   Send,
+  Sparkles,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import Markdown from 'react-markdown';
@@ -24,7 +25,11 @@ import {
   isSafeHttpUrl,
 } from '../lib/radar';
 import { applyDocumentSeo, buildTeardownSeo } from '../lib/seo';
-import type { AuthUser, VoteType } from '../types/radar';
+import {
+  computeForensicVerdict,
+  type ForensicVerdictCode,
+} from '../lib/teardownSynthesizer';
+import type { AuthUser, CountryCode, VoteType } from '../types/radar';
 import { AppIcon } from './AppIcon';
 import { IndieEconomicsCalculator } from './IndieEconomicsCalculator';
 import { ScreenshotGallery } from './ScreenshotGallery';
@@ -43,6 +48,32 @@ function headingSlug(node: ReactNode): string {
     .slice(0, 48);
 }
 
+const VERDICT_ACCENT: Record<
+  ForensicVerdictCode,
+  { border: string; label: string; score: string }
+> = {
+  PRIME_HIJACK: {
+    border: 'border-l-emerald-600 dark:border-l-emerald-400',
+    label: 'text-emerald-700 dark:text-emerald-400',
+    score: 'text-emerald-700 dark:text-emerald-300',
+  },
+  ZOMBIE_GOLDMINE: {
+    border: 'border-l-amber-600 dark:border-l-amber-400',
+    label: 'text-amber-700 dark:text-amber-400',
+    score: 'text-amber-700 dark:text-amber-300',
+  },
+  NICHE_WEDGE: {
+    border: 'border-l-blue-600 dark:border-l-blue-400',
+    label: 'text-blue-700 dark:text-blue-400',
+    score: 'text-blue-700 dark:text-blue-300',
+  },
+  CRAFT_FORTRESS: {
+    border: 'border-l-slate-600 dark:border-l-slate-400',
+    label: 'text-slate-700 dark:text-slate-300',
+    score: 'text-slate-800 dark:text-slate-200',
+  },
+};
+
 interface TeardownDetailViewProps {
   slug: string;
   locale: Locale;
@@ -53,6 +84,7 @@ interface TeardownDetailViewProps {
   onBack: () => void;
   onNavigateArsenal: () => void;
   onRequireAuth: () => void;
+  onRunLiveAudit?: (storeId: string, country: CountryCode) => void;
 }
 
 export function TeardownDetailView({
@@ -65,6 +97,7 @@ export function TeardownDetailView({
   onBack,
   onNavigateArsenal,
   onRequireAuth,
+  onRunLiveAudit,
 }: TeardownDetailViewProps) {
   const t = COPY[locale];
   const [data, setData] = useState<TeardownDetailResponse | null>(null);
@@ -133,6 +166,11 @@ export function TeardownDetailView({
     ].join('\n\n');
     return extractMarkdownHeadings(combined);
   }, [data]);
+
+  const verdict = useMemo(
+    () => (data ? computeForensicVerdict(data.app, data.crossRegionPrices) : null),
+    [data],
+  );
 
   const handleCopyShareLink = async () => {
     try {
@@ -356,6 +394,69 @@ export function TeardownDetailView({
             </div>
           </header>
 
+          {/* Executive Forensic Verdict & Deal Scorecard */}
+          {verdict && (
+            <section
+              aria-label="Executive Forensic Verdict"
+              className={`rounded-xl border border-slate-200 border-l-4 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900 ${VERDICT_ACCENT[verdict.verdictCode].border}`}
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <p
+                  className={`font-mono text-xs font-bold uppercase tracking-wider ${VERDICT_ACCENT[verdict.verdictCode].label}`}
+                >
+                  Forensic Verdict · {verdict.verdictLabel}
+                </p>
+                <p className="font-mono text-xs font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+                  Hijack Score{' '}
+                  <span
+                    className={`text-sm font-extrabold ${VERDICT_ACCENT[verdict.verdictCode].score}`}
+                  >
+                    {verdict.hijackScore}/100
+                  </span>
+                </p>
+              </div>
+
+              <p className="mt-2.5 text-sm font-medium leading-relaxed text-slate-900 dark:text-slate-100">
+                {verdict.verdictThesis}
+              </p>
+
+              <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 sm:grid-cols-4 dark:border-slate-800">
+                <div>
+                  <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Est. Lifetime Gross
+                  </dt>
+                  <dd className="mt-1 font-mono text-sm font-bold tabular-nums text-slate-950 dark:text-white">
+                    {verdict.estLifetimeGrossLabel}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    For $5k/mo Net
+                  </dt>
+                  <dd className="mt-1 font-mono text-sm font-bold tabular-nums text-slate-950 dark:text-white">
+                    {verdict.buyersPerDayFor5kNet} buyers/day
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Update Cadence
+                  </dt>
+                  <dd className="mt-1 text-xs font-semibold leading-snug text-slate-900 dark:text-slate-100">
+                    {verdict.stalenessLabel}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Sub-Niche Playbook
+                  </dt>
+                  <dd className="mt-1 text-xs font-semibold leading-snug text-slate-900 dark:text-slate-100">
+                    {verdict.subNicheLabel}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          )}
+
           {/* Official Store Screenshots Gallery + Lightbox */}
           <ScreenshotGallery
             appName={app.name}
@@ -401,12 +502,13 @@ export function TeardownDetailView({
                   <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400">
                     {t.lockedDesc}
                   </p>
-                  <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                    Included inside: {teardown.painPointCount} verified 1–2★ hijack opportunities ·{' '}
+                  <p className="font-mono text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                    Unlocked inside: {teardown.painPointCount} verified 1–2★ hijack plays · 3-slide
+                    Storefront Screenshot Script · 5 long-tail ASO keywords ·{' '}
                     {app.platform === 'android'
-                      ? 'Local Room/SQLite schema'
-                      : 'Local SwiftData/SQLite schema'}{' '}
-                    · {matchedTools.length} matched GitHub repositories
+                      ? 'Kotlin + Room SQLite starter code'
+                      : 'SwiftUI + SQLite starter code'}{' '}
+                    · 30-day sprint &amp; risk audit · {matchedTools.length} GitHub repos
                   </p>
                   <div className="pt-1">
                     <button
@@ -797,19 +899,34 @@ export function TeardownDetailView({
               </div>
             </div>
 
-            {isSafeHttpUrl(app.storeUrl) && (
-              <a
-                href={app.storeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                {app.platform === 'android'
-                  ? 'Inspect on Google Play Store'
-                  : 'Inspect on Apple App Store'}
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            )}
+            <div className="space-y-2">
+              {isSafeHttpUrl(app.storeUrl) && (
+                <a
+                  href={app.storeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  {app.platform === 'android'
+                    ? 'Inspect on Google Play Store'
+                    : 'Inspect on Apple App Store'}
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+
+              {app.platform === 'ios' && onRunLiveAudit && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onRunLiveAudit(app.storeId, verdict?.bestCountry ?? 'us')
+                  }
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-950"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Run Live Gemini 1–2★ Review Audit
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Interactive Indie Hijack Unit Economics Calculator */}

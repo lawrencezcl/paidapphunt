@@ -29,38 +29,53 @@
 
 .teardown-prose h2 {
   font-family: var(--font-display);
-  font-size: 1.35rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  margin-top: 2.25rem;
-  margin-bottom: 0.9rem;
-  padding-bottom: 0.5rem;
+  font-size: 1.4rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: rgb(2 6 23);
+  margin-top: 2.5rem;
+  margin-bottom: 1rem;
+  padding-bottom: 0.55rem;
   border-bottom: 1px solid rgb(226 232 240);
 }
 
 .dark .teardown-prose h2 {
+  color: rgb(248 250 252);
   border-bottom-color: rgb(30 41 59);
 }
 
 .teardown-prose h3 {
   font-family: var(--font-display);
-  font-size: 1.05rem;
-  font-weight: 600;
-  margin-top: 1.5rem;
-  margin-bottom: 0.5rem;
+  font-size: 1.06rem;
+  font-weight: 700;
+  color: rgb(15 23 42);
+  margin-top: 1.75rem;
+  margin-bottom: 0.6rem;
+}
+
+.dark .teardown-prose h3 {
+  color: rgb(241 245 249);
 }
 
 .teardown-prose p {
-  line-height: 1.72;
-  margin-bottom: 1rem;
-  font-size: 0.97rem;
+  line-height: 1.78;
+  margin-bottom: 1.1rem;
+  font-size: 0.985rem;
+}
+
+.teardown-prose strong {
+  font-weight: 650;
+  color: rgb(15 23 42);
+}
+
+.dark .teardown-prose strong {
+  color: rgb(248 250 252);
 }
 
 .teardown-prose ul,
 .teardown-prose ol {
-  padding-left: 1.25rem;
-  margin-bottom: 1.1rem;
-  space-y: 0.45rem;
+  padding-left: 1.35rem;
+  margin-bottom: 1.2rem;
 }
 
 .teardown-prose ul {
@@ -72,37 +87,71 @@
 }
 
 .teardown-prose li {
-  line-height: 1.65;
-  margin-bottom: 0.45rem;
-  font-size: 0.95rem;
+  line-height: 1.72;
+  margin-bottom: 0.55rem;
+  font-size: 0.96rem;
 }
 
 .teardown-prose blockquote {
-  margin: 1.25rem 0;
-  padding: 0.85rem 1.15rem;
-  border-radius: 0.5rem;
+  margin: 1.4rem 0;
+  padding: 1rem 1.25rem;
+  border-radius: 0 0.6rem 0.6rem 0;
   border: 1px solid rgb(226 232 240);
+  border-left: 4px solid rgb(37 99 235);
   background: rgb(248 250 252);
-  font-size: 0.92rem;
+  color: rgb(30 41 59);
+  font-size: 0.95rem;
+  line-height: 1.7;
+}
+
+.teardown-prose blockquote p:last-child {
+  margin-bottom: 0;
 }
 
 .dark .teardown-prose blockquote {
   border-color: rgb(30 41 59);
+  border-left-color: rgb(59 130 246);
   background: rgb(15 23 42);
+  color: rgb(226 232 240);
 }
 
 .teardown-prose table {
   width: 100%;
   border-collapse: collapse;
-  margin: 1.25rem 0;
-  font-size: 0.875rem;
+  margin: 1.4rem 0;
+  font-size: 0.865rem;
+  border: 1px solid rgb(226 232 240);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.dark .teardown-prose table {
+  border-color: rgb(30 41 59);
+}
+
+.teardown-prose thead tr {
+  background: rgb(248 250 252);
+}
+
+.dark .teardown-prose thead tr {
+  background: rgb(15 23 42);
+}
+
+.teardown-prose tbody tr:nth-child(even) {
+  background: rgb(248 250 252 / 0.65);
+}
+
+.dark .teardown-prose tbody tr:nth-child(even) {
+  background: rgb(15 23 42 / 0.45);
 }
 
 .teardown-prose th,
 .teardown-prose td {
-  padding: 0.6rem 0.75rem;
+  padding: 0.7rem 0.85rem;
   text-align: left;
+  vertical-align: top;
   border-bottom: 1px solid rgb(226 232 240);
+  line-height: 1.55;
 }
 
 .dark .teardown-prose th,
@@ -111,33 +160,44 @@
 }
 
 .teardown-prose th {
-  font-weight: 600;
-  font-size: 0.8rem;
+  font-weight: 700;
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: rgb(71 85 105);
+}
+
+.dark .teardown-prose th {
+  color: rgb(148 163 184);
 }
 
 .teardown-prose pre {
   overflow-x: auto;
-  padding: 1rem 1.15rem;
-  border-radius: 0.5rem;
-  border: 1px solid rgb(226 232 240);
-  background: rgb(248 250 252);
-  font-size: 0.84rem;
-  line-height: 1.55;
-  margin: 1.15rem 0;
+  padding: 1.1rem 1.25rem;
+  border-radius: 0.6rem;
+  border: 1px solid rgb(30 41 59);
+  background: rgb(15 23 42);
+  color: rgb(226 232 240);
+  font-size: 0.82rem;
+  line-height: 1.62;
+  margin: 1.25rem 0;
 }
 
 .dark .teardown-prose pre {
-  border-color: rgb(30 41 59);
-  background: rgb(15 23 42);
+  border-color: rgb(51 65 85);
+  background: rgb(2 6 23);
+  color: rgb(226 232 240);
 }
 
 .teardown-prose code:not(pre code) {
-  padding: 0.12rem 0.35rem;
-  border-radius: 0.25rem;
+  padding: 0.14rem 0.38rem;
+  border-radius: 0.3rem;
   background: rgb(241 245 249);
-  font-size: 0.85em;
+  color: rgb(15 23 42);
+  font-size: 0.84em;
 }
 
 .dark .teardown-prose code:not(pre code) {
   background: rgb(30 41 59);
+  color: rgb(226 232 240);
 }

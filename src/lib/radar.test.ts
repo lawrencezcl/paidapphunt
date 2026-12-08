@@ -286,22 +286,86 @@ test('FULL_CATALOG provides exact 500 iOS and 500 Android apps, all with teardow
   assert.ok(FULL_CATALOG.apps.every((a) => a.hasTeardown && Boolean(a.teardownSlug)));
 });
 
-test('synthesizeDetailedTeardown produces complete 5-section report with auth split and platform stack', async () => {
+test('synthesizeDetailedTeardown produces deep 6-section forensic dossier with ASO, code, and risk audit', async () => {
   const { FULL_CATALOG } = await import('../data/catalogLoader');
-  const { synthesizeDetailedTeardown } = await import('./teardownSynthesizer');
+  const { computeForensicVerdict, synthesizeDetailedTeardown } = await import(
+    './teardownSynthesizer'
+  );
 
-  const sampleAos = FULL_CATALOG.apps.find((a) => a.platform === 'android')!;
-  const aosRankings = FULL_CATALOG.rankings.filter((r) => r.appId === sampleAos.id);
-  const td = synthesizeDetailedTeardown(sampleAos, aosRankings);
+  const sleepApp = FULL_CATALOG.apps.find(
+    (a) => a.storeId === 'com.urbandroid.sleep.full.key',
+  );
+  assert.ok(sleepApp, 'Sleep as Android Unlock should exist in catalog');
+  const sleepRankings = FULL_CATALOG.rankings.filter((r) => r.appId === sleepApp.id);
+  const verdict = computeForensicVerdict(sleepApp, sleepRankings);
+
+  // Must classify into Sleep Tracking & Smart Alarm (not generic Productivity) and use sanitized $9.99 price
+  assert.equal(verdict.subNicheId, 'sleep_alarm');
+  assert.equal(verdict.effectivePriceUsd, 9.99);
+  assert.ok(verdict.hijackScore >= 0 && verdict.hijackScore <= 100);
+
+  const td = synthesizeDetailedTeardown(sleepApp, sleepRankings);
   const split = splitTeardownMarkdown(td.markdownContent);
 
   assert.equal(td.status, 'published');
   assert.equal(split.hasGate, true);
   assert.ok(split.publicMarkdown.includes('## 1.'));
+  assert.ok(split.publicMarkdown.includes('## 2.'));
+  assert.ok(split.publicMarkdown.includes('## 3.'));
   assert.ok(split.gatedMarkdown.includes('## 4.'));
+  assert.ok(split.gatedMarkdown.includes('## 5.'));
+  assert.ok(split.gatedMarkdown.includes('## 6.'));
   assert.ok(split.gatedMarkdown.includes('CREATE TABLE'));
+  assert.ok(split.gatedMarkdown.includes('```kotlin'));
+  assert.ok(split.gatedMarkdown.includes('Conversion Script & ASO Keyword Wedge'));
+  assert.ok(estimateReadMinutes(td.markdownContent) >= 6);
   assert.equal(td.painPoints.length, 3);
   assert.ok(td.techStack.framework.includes('Kotlin'));
 });
+
+test('computeForensicVerdict flags stale high-demand apps as ZOMBIE_GOLDMINE', async () => {
+  const { computeForensicVerdict } = await import('./teardownSynthesizer');
+  const staleApp = {
+    ...mockRows[0].app,
+    id: 'ios_stale_demo',
+    bundleId: 'com.legacy.scannerpro',
+    name: 'Legacy Scanner Pro',
+    primaryGenre: 'Business',
+    averageRating: 4.1,
+    ratingCount: 18500,
+    releaseDate: '2015-03-01',
+    currentVersionReleaseDate: '2023-08-15',
+    soloBuildDifficulty: 3,
+  };
+  const verdict = computeForensicVerdict(staleApp, [
+    { ...mockRows[0], appId: staleApp.id, price: 7.99, formattedPrice: '$7.99' },
+  ]);
+  assert.equal(verdict.verdictCode, 'ZOMBIE_GOLDMINE');
+  assert.equal(verdict.subNicheId, 'scanner_pdf_ocr');
+  assert.ok(verdict.monthsSinceUpdate >= 18);
+  assert.ok(verdict.hijackScore >= 70);
+});
+
+test('enrichEditorialTeardown upgrades flagship teardowns idempotently with Forensic Scorecard and Section 6', async () => {
+  const { FULL_CATALOG } = await import('../data/catalogLoader');
+  const { SEED_TEARDOWNS } = await import('../data/seedCatalog');
+  const { enrichEditorialTeardown } = await import('./teardownSynthesizer');
+
+  const thingsTd = SEED_TEARDOWNS.find((t) => t.slug.includes('things-3'))!;
+  const thingsApp = FULL_CATALOG.apps.find((a) => a.id === thingsTd.appId)!;
+  const thingsRankings = FULL_CATALOG.rankings.filter((r) => r.appId === thingsApp.id);
+
+  const enrichedOnce = enrichEditorialTeardown(thingsApp, thingsTd, thingsRankings);
+  const enrichedTwice = enrichEditorialTeardown(thingsApp, enrichedOnce, thingsRankings);
+
+  assert.ok(enrichedOnce.markdownContent.includes('Forensic Unit Economics'));
+  assert.ok(enrichedOnce.markdownContent.includes('## 6.'));
+  assert.ok(enrichedOnce.markdownContent.includes('Conversion Script & ASO Keyword Wedge'));
+  assert.equal((enrichedOnce.markdownContent.match(/^## 5\./gm) ?? []).length, 1);
+  assert.ok(estimateReadMinutes(enrichedOnce.markdownContent) >= 5);
+  // Idempotency: calling twice must not duplicate blocks
+  assert.equal(enrichedOnce.markdownContent, enrichedTwice.markdownContent);
+});
+
 
 

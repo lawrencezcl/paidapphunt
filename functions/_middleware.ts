@@ -8,7 +8,10 @@ import {
   escapeHtmlAttr,
   injectSeoIntoHtml,
 } from '../src/lib/seo';
-import { synthesizeDetailedTeardown } from '../src/lib/teardownSynthesizer';
+import {
+  enrichEditorialTeardown,
+  synthesizeDetailedTeardown,
+} from '../src/lib/teardownSynthesizer';
 
 interface PagesMiddlewareContext {
   request: Request;
@@ -61,7 +64,9 @@ export async function onRequest(context: PagesMiddlewareContext): Promise<Respon
 
     if (app) {
       const appRankings = FULL_CATALOG.rankings.filter((r) => r.appId === app.id);
-      const teardown = customTd ?? synthesizeDetailedTeardown(app, appRankings);
+      const teardown = customTd
+        ? enrichEditorialTeardown(app, customTd, appRankings)
+        : synthesizeDetailedTeardown(app, appRankings);
       const usRank =
         appRankings.find((r) => r.country === 'us' && r.price > 0) ??
         appRankings.find((r) => r.price > 0);

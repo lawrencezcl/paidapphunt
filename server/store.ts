@@ -15,7 +15,10 @@ import {
   isSafeHttpUrl,
   slugifyAppName,
 } from '../src/lib/radar';
-import { synthesizeDetailedTeardown } from '../src/lib/teardownSynthesizer';
+import {
+  enrichEditorialTeardown,
+  synthesizeDetailedTeardown,
+} from '../src/lib/teardownSynthesizer';
 import type {
   AdminAuthStatus,
   AppRecord,
@@ -137,7 +140,20 @@ class RadarStore {
         }
         const mergedApps = Array.from(appById.values());
 
-        const loadedRankings = parsed.rankings?.length ? [...parsed.rankings] : [];
+        const defaultRankByKey = new Map(
+          defaults.rankings.map((r) => [`${r.appId}:${r.country}:${r.chartType}`, r]),
+        );
+        const loadedRankings = (parsed.rankings?.length ? [...parsed.rankings] : []).map(
+          (r) => {
+            if (r.appId.startsWith('aos_')) {
+              const fresh = defaultRankByKey.get(`${r.appId}:${r.country}:${r.chartType}`);
+              if (fresh) {
+                return { ...r, price: fresh.price, formattedPrice: fresh.formattedPrice };
+              }
+            }
+            return r;
+          },
+        );
         const rankingKeys = new Set(
           loadedRankings.map((r) => `${r.appId}:${r.country}:${r.chartType}`),
         );
@@ -519,28 +535,29 @@ class RadarStore {
     const allItems = this.state.apps.map((app) => {
       genreSet.add(app.primaryGenre);
       const custom = customPublishedByApp.get(app.id);
+      const rank = primaryRankingByApp.get(app.id);
       if (custom) {
+        const enriched = enrichEditorialTeardown(app, custom, rank ? [rank] : []);
         return {
-          id: custom.id,
-          appId: custom.appId,
-          slug: custom.slug,
-          status: custom.status,
-          title: custom.title,
-          tldrSummary: custom.tldrSummary,
-          payReasonTags: custom.payReasonTags,
-          screenshots: custom.screenshots.length ? custom.screenshots : app.screenshots,
-          readMinutes: estimateReadMinutes(custom.markdownContent),
-          viewCount: custom.viewCount,
-          voteWorthBuilding: custom.voteWorthBuilding,
-          voteTooCrowded: custom.voteTooCrowded,
-          voteBuildingNow: custom.voteBuildingNow,
-          publishedAt: custom.publishedAt,
+          id: enriched.id,
+          appId: enriched.appId,
+          slug: enriched.slug,
+          status: enriched.status,
+          title: enriched.title,
+          tldrSummary: enriched.tldrSummary,
+          payReasonTags: enriched.payReasonTags,
+          screenshots: enriched.screenshots.length ? enriched.screenshots : app.screenshots,
+          readMinutes: estimateReadMinutes(enriched.markdownContent),
+          viewCount: enriched.viewCount,
+          voteWorthBuilding: enriched.voteWorthBuilding,
+          voteTooCrowded: enriched.voteTooCrowded,
+          voteBuildingNow: enriched.voteBuildingNow,
+          publishedAt: enriched.publishedAt,
           isEditorialPick: true,
-          app: { ...app, hasTeardown: true, teardownSlug: custom.slug },
+          app: { ...app, hasTeardown: true, teardownSlug: enriched.slug },
         };
       }
 
-      const rank = primaryRankingByApp.get(app.id);
       const synth = synthesizeDetailedTeardown(app, rank ? [rank] : []);
       return {
         id: synth.id,
@@ -551,7 +568,7 @@ class RadarStore {
         tldrSummary: synth.tldrSummary,
         payReasonTags: synth.payReasonTags,
         screenshots: app.screenshots,
-        readMinutes: 4,
+        readMinutes: estimateReadMinutes(synth.markdownContent),
         viewCount: synth.viewCount,
         voteWorthBuilding: synth.voteWorthBuilding,
         voteTooCrowded: synth.voteTooCrowded,
@@ -624,14 +641,16 @@ class RadarStore {
       (t) => t.slug === slug && isPublishedTeardown(t),
     );
     let app: AppRecord | undefined;
+    let isEditorial = false;
 
     if (teardown) {
       app = this.state.apps.find((a) => a.id === teardown!.appId);
       if (!app) return null;
+      isEditorial = true;
       teardown.viewCount += 1;
       this.save();
     } else {
-      // Resolve any of the 1,000 iOS + Android catalog apps on demand with full 5-section teardown!
+      // Resolve any of the 1,000 iOS + Android catalog apps on demand with full 6-section forensic teardown
       app = this.state.apps.find(
         (a) =>
           (a.teardownSlug || slugifyAppName(a.name, a.storeId, a.platform)) === slug,
@@ -649,19 +668,25 @@ class RadarStore {
       (r) => r.appId === app!.id,
     );
 
+    const finalTeardown = isEditorial
+      ? enrichEditorialTeardown(app, teardown, crossRegionPrices)
+      : teardown;
+
     const matchedRepoSet = new Set(
-      teardown.techStack.matchedGithubRepos.map((r) => r.toLowerCase()),
+      finalTeardown.techStack.matchedGithubRepos.map((r) => r.toLowerCase()),
     );
     const matchedTools = this.state.githubTools.filter(
       (tool) =>
         matchedRepoSet.has(tool.repoFullName.toLowerCase()) ||
-        tool.matchedTeardownSlugs.includes(teardown!.slug),
+        tool.matchedTeardownSlugs.includes(finalTeardown.slug),
     );
 
     return {
       teardown: {
-        ...teardown,
-        screenshots: teardown.screenshots.length ? teardown.screenshots : app.screenshots,
+        ...finalTeardown,
+        screenshots: finalTeardown.screenshots.length
+          ? finalTeardown.screenshots
+          : app.screenshots,
       },
       app,
       comments,

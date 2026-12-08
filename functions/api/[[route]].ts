@@ -16,7 +16,10 @@ import {
   slugifyAppName,
   splitTeardownMarkdown,
 } from '../../src/lib/radar';
-import { synthesizeDetailedTeardown } from '../../src/lib/teardownSynthesizer';
+import {
+  enrichEditorialTeardown,
+  synthesizeDetailedTeardown,
+} from '../../src/lib/teardownSynthesizer';
 import type {
   AppRecord,
   AuthUser,
@@ -505,27 +508,28 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const allItems = state.apps.map((app) => {
       genreSet.add(app.primaryGenre);
       const custom = customByApp.get(app.id);
+      const rank = primaryRankingByApp.get(app.id);
       if (custom) {
+        const enriched = enrichEditorialTeardown(app, custom, rank ? [rank] : []);
         return {
-          id: custom.id,
-          appId: custom.appId,
-          slug: custom.slug,
-          status: custom.status,
-          title: custom.title,
-          tldrSummary: custom.tldrSummary,
-          payReasonTags: custom.payReasonTags,
-          screenshots: custom.screenshots?.length ? custom.screenshots : app.screenshots,
-          readMinutes: estimateReadMinutes(custom.markdownContent),
-          viewCount: custom.viewCount,
-          voteWorthBuilding: custom.voteWorthBuilding,
-          voteTooCrowded: custom.voteTooCrowded,
-          voteBuildingNow: custom.voteBuildingNow,
-          publishedAt: custom.publishedAt,
+          id: enriched.id,
+          appId: enriched.appId,
+          slug: enriched.slug,
+          status: enriched.status,
+          title: enriched.title,
+          tldrSummary: enriched.tldrSummary,
+          payReasonTags: enriched.payReasonTags,
+          screenshots: enriched.screenshots?.length ? enriched.screenshots : app.screenshots,
+          readMinutes: estimateReadMinutes(enriched.markdownContent),
+          viewCount: enriched.viewCount,
+          voteWorthBuilding: enriched.voteWorthBuilding,
+          voteTooCrowded: enriched.voteTooCrowded,
+          voteBuildingNow: enriched.voteBuildingNow,
+          publishedAt: enriched.publishedAt,
           isEditorialPick: true,
-          app: { ...app, hasTeardown: true, teardownSlug: custom.slug },
+          app: { ...app, hasTeardown: true, teardownSlug: enriched.slug },
         };
       }
-      const rank = primaryRankingByApp.get(app.id);
       const synth = synthesizeDetailedTeardown(app, rank ? [rank] : []);
       return {
         id: synth.id,
@@ -536,7 +540,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         tldrSummary: synth.tldrSummary,
         payReasonTags: synth.payReasonTags,
         screenshots: app.screenshots,
-        readMinutes: 4,
+        readMinutes: estimateReadMinutes(synth.markdownContent),
         viewCount: synth.viewCount,
         voteWorthBuilding: synth.voteWorthBuilding,
         voteTooCrowded: synth.voteTooCrowded,
@@ -1147,9 +1151,11 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const slug = decodeURIComponent(slugMatch[1]);
     let td = state.teardowns.find((t) => t.slug === slug && isPublishedTeardown(t));
     let app: AppRecord | undefined;
+    let isEditorial = false;
 
     if (td) {
       app = state.apps.find((a) => a.id === td!.appId);
+      isEditorial = true;
     } else {
       app = state.apps.find(
         (a) =>
@@ -1162,6 +1168,11 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
 
     if (!td || !app) return jsonResponse({ error: 'Teardown report not found.' }, 404);
+
+    const crossRegionPrices = state.rankings.filter((r) => r.appId === app!.id);
+    if (isEditorial) {
+      td = enrichEditorialTeardown(app, td, crossRegionPrices);
+    }
 
     const user = await verifyUserToken(request, secret);
     const unlocked = Boolean(user);
@@ -1180,7 +1191,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       unlocked,
       userVote,
       app,
-      crossRegionPrices: state.rankings.filter((r) => r.appId === app.id),
+      crossRegionPrices,
       comments: state.comments.filter((c) => c.teardownId === td.id),
       matchedTools: unlocked
         ? matchedTools

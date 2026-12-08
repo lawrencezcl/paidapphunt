@@ -11,6 +11,7 @@ import type {
 import type { AppleAppDetail, AppleReviewSample } from './appleCollector';
 
 interface Stage1Output {
+  editorial_headline: string;
   monetization_type: 'paid_upfront' | 'subscription' | 'freemium_iap';
   solo_build_difficulty: number;
   backend_dependency: 'local_only' | 'light_cloud' | 'heavy_backend';
@@ -133,6 +134,11 @@ Return strict JSON matching the schema.`;
       responseSchema: {
         type: Type.OBJECT,
         properties: {
+          editorial_headline: {
+            type: Type.STRING,
+            description:
+              'Sharp, contrarian, investigative headline (under 110 chars) citing price, rating flaw, age, or daily buyers math — never generic boilerplate.',
+          },
           monetization_type: {
             type: Type.STRING,
             description: 'One of paid_upfront, subscription, freemium_iap',
@@ -188,6 +194,7 @@ Return strict JSON matching the schema.`;
           },
         },
         required: [
+          'editorial_headline',
           'monetization_type',
           'solo_build_difficulty',
           'backend_dependency',
@@ -205,23 +212,41 @@ Return strict JSON matching the schema.`;
 
   const stage1 = JSON.parse((stage1Res.text ?? '{}').trim()) as Stage1Output;
 
-  // Stage 2: Deep 5-section reverse-engineering Markdown split by <!-- AUTH_WALL_SPLIT -->
-  const stage2Prompt = `Write a sharp, authoritative, zero-fluff reverse-engineering teardown of "${detail.name}" for solo indie developers.
-Never use clichés like "In today's digital landscape" or "In conclusion". Be concrete, technical, and cite real review patterns and pricing psychology.
+  // Stage 2: Deep 6-section contrarian forensic dossier split by <!-- AUTH_WALL_SPLIT -->
+  const stage2Prompt = `You are a sharp investigative indie-software analyst (think Stratechery meets a battle-tested solo iOS founder). Write a deeply researched, opinionated, zero-fluff reverse-engineering dossier of "${detail.name}" (${detail.formattedPrice}, ${detail.averageRating.toFixed(1)}★ across ${detail.ratingCount.toLocaleString()} ratings, released ${detail.releaseDate}, last updated ${detail.currentVersionReleaseDate}).
+
+STRICT EDITORIAL RULES:
+- Never write generic clichés ("In today's digital landscape", "offers a seamless experience", "In conclusion").
+- Lead with concrete unit-economics math (buyers/day needed for $5k/mo net after Apple's 15% Small Business fee, estimated lifetime gross from rating volume).
+- Be brutally honest about both the incumbent's real moat AND its exact exploitable cracks from the 1–2★ reviews below.
 
 STRUCTURED FINDINGS:
 ${JSON.stringify(stage1, null, 2)}
 
-You MUST output exact Markdown with these 5 numbered H2 headings and place the exact line "${AUTH_WALL_MARKER}" between Section 3 and Section 4:
+RAW 1-2 STAR REVIEW EVIDENCE:
+${negativeText}
 
-## 1. Willingness-to-Pay Anatomy: Why Users Actually Pay
-## 2. Core Loop & Paywall Architecture
-## 3. Cross-Region Potential & Positioning Signals
+You MUST output clean Markdown with these exact 6 numbered H2 headings and place the exact line "${AUTH_WALL_MARKER}" between Section 3 and Section 4:
+
+## 1. The Economic Autopsy: Why Buyers Pay ${detail.formattedPrice} Upfront
+(Include a Forensic Unit Economics Markdown table + a sharp blockquote thesis on price anchoring.)
+
+## 2. Core Loop & Incumbent Vulnerability Audit
+(Include an "Incumbent Moat vs. Indie Attack Surface" Markdown comparison table.)
+
+## 3. Cross-Region Positioning & Arbitrage Signals
+(Explain US vs. JP/DE/GB/HK/TW willingness-to-pay dynamics and localization wedges.)
+
 ${AUTH_WALL_MARKER}
-## 4. 1–2 Star Pain-Point Goldmine: Indie Hijack Playbook
-## 5. MVP Technical Blueprint & 2-Week Solo Sprint Plan
 
-Include a concise SQLite/SwiftData schema code block in Section 5.`;
+## 4. 1–2 Star Review Forensics & Storefront Hijack Script
+(Detail the top 3 concrete 1–2★ pain points with indie wedge plays, a 3-Slide App Store Screenshot Conversion Script, and 5 exact long-tail ASO keywords in backticks.)
+
+## 5. Local-First Architecture, SQLite Schema & Starter Code
+(Include BOTH a multi-table \`\`\`sql CREATE TABLE schema block AND a concrete 10–15 line \`\`\`swift starter code snippet implementing the single highest-leverage feature.)
+
+## 6. 30-Day Solo Execution Sprint & Honest Risk Audit
+(Include a Week 1–4 Markdown sprint table, exact subreddits/communities to launch in, and a candid "Why Most Clones Fail" section explaining the #1 trap to avoid.)`;
 
   const stage2Res = await ai.models.generateContent({
     model: 'gemini-4-hydrogen',
@@ -297,7 +322,9 @@ Include a concise SQLite/SwiftData schema code block in Section 5.`;
     appId,
     slug,
     status: initialStatus,
-    title: `${detail.name}: Reverse-Engineering Its ${detail.formattedPrice} Monetization & Indie Hijack Playbook`,
+    title:
+      stage1.editorial_headline?.trim() ||
+      `${detail.name}: Forensic ${detail.formattedPrice} Economics & Indie Hijack Dossier`,
     tldrSummary: stage1.tldr_summary,
     targetPersona: stage1.target_persona,
     moatType: stage1.moat_type,

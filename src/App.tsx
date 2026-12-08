@@ -124,6 +124,9 @@ export default function App() {
             onBack={() => navigate('/')}
             onNavigateArsenal={() => navigate('/arsenal')}
             onRequireAuth={() => setAuthModalOpen(true)}
+            onRunLiveAudit={(storeId, country) =>
+              setAnalyzeState({ open: true, storeId, country })
+            }
           />
         ) : route === 'teardowns' ? (
           <TeardownsDirectoryView
