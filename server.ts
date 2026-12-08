@@ -1,0 +1,408 @@
+import 'dotenv/config';
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createServer as createViteServer } from 'vite';
+import {
+  isChartType,
+  isCountryCode,
+  splitTeardownMarkdown,
+} from './src/lib/radar';
+import type { CountryCode, VoteType } from './src/types/radar';
+import {
+  fetchAppleReviews,
+  fetchLiveAppleChart,
+  lookupAppleApp,
+} from './server/appleCollector';
+import { generateLiveAppTeardown } from './server/geminiTeardown';
+import { syncLiveGithubArsenal } from './server/githubCollector';
+import { radarStore } from './server/store';
+
+function extractBearerToken(req: express.Request): string | undefined {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) return undefined;
+  return header.slice(7).trim();
+}
+
+function isVoteType(value: unknown): value is VoteType {
+  return (
+    value === 'worth_building' ||
+    value === 'too_crowded' ||
+    value === 'building_now'
+  );
+}
+
+async function startServer() {
+  const app = express();
+  const PORT = Number(process.env.PORT || 3000);
+
+  app.use(express.json({ limit: '1mb' }));
+
+  // 1. Global Paid Chart Radar
+  app.get('/api/charts', (req, res) => {
+    const countryParam = String(req.query.country || 'us').toLowerCase();
+    const chartTypeParam = String(req.query.chartType || 'top_paid').toLowerCase();
+    const country: CountryCode = isCountryCode(countryParam) ? countryParam : 'us';
+    const chartType = isChartType(chartTypeParam) ? chartTypeParam : 'top_paid';
+
+    const data = radarStore.getChartRows(country, chartType);
+    res.json({
+      country,
+      chartType,
+      ...data,
+    });
+  });
+
+  // 2. Live Apple RSS Sync (manual trigger or cron webhook)
+  app.post('/api/charts/sync', async (req, res) => {
+    const countryParam = String(req.body?.country || 'us').toLowerCase();
+    const chartTypeParam = String(req.body?.chartType || 'top_paid').toLowerCase();
+    if (!isCountryCode(countryParam) || !isChartType(chartTypeParam)) {
+      res.status(400).json({ error: 'Invalid country or chartType.' });
+      return;
+    }
+
+    try {
+      const { apps, rankings } = await fetchLiveAppleChart(
+        countryParam,
+        chartTypeParam,
+      );
+      if (rankings.length > 0) {
+        radarStore.upsertSyncedChart(countryParam, chartTypeParam, apps, rankings);
+      }
+      const data = radarStore.getChartRows(countryParam, chartTypeParam);
+      res.json({
+        syncedCount: rankings.length,
+        country: countryParam,
+        chartType: chartTypeParam,
+        ...data,
+      });
+    } catch (err) {
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? `Apple RSS sync unavailable right now: ${err.message}`
+            : 'Unable to reach Apple RSS feed.',
+      });
+    }
+  });
+
+  // 3. List all Teardowns
+  app.get('/api/teardowns', (_req, res) => {
+    const teardowns = radarStore.listTeardowns().map((item) => ({
+      id: item.id,
+      appId: item.appId,
+      slug: item.slug,
+      title: item.title,
+      tldrSummary: item.tldrSummary,
+      payReasonTags: item.payReasonTags,
+      viewCount: item.viewCount,
+      voteWorthBuilding: item.voteWorthBuilding,
+      voteTooCrowded: item.voteTooCrowded,
+      voteBuildingNow: item.voteBuildingNow,
+      publishedAt: item.publishedAt,
+      app: item.app,
+    }));
+    res.json({ teardowns });
+  });
+
+  // 4. Single Teardown Detail (server-enforced Auth Wall split!)
+  app.get('/api/teardowns/:slug', (req, res) => {
+    const slug = String(req.params.slug || '').trim();
+    const found = radarStore.getTeardownBySlug(slug);
+    if (!found) {
+      res.status(404).json({ error: 'Teardown report not found.' });
+      return;
+    }
+
+    const token = extractBearerToken(req);
+    const user = radarStore.getUserByToken(token);
+    const unlocked = Boolean(user);
+    const split = splitTeardownMarkdown(found.teardown.markdownContent);
+    const userVote = user
+      ? radarStore.getUserVote(user.id, found.teardown.id)
+      : null;
+
+    res.json({
+      unlocked,
+      userVote,
+      app: found.app,
+      crossRegionPrices: found.crossRegionPrices,
+      comments: found.comments,
+      matchedTools: unlocked
+        ? found.matchedTools
+        : found.matchedTools.map((t) => ({
+            repoFullName: t.repoFullName,
+            stars: t.stars,
+            categoryTag: t.categoryTag,
+            primaryLanguage: t.primaryLanguage,
+          })),
+      teardown: {
+        id: found.teardown.id,
+        appId: found.teardown.appId,
+        slug: found.teardown.slug,
+        title: found.teardown.title,
+        tldrSummary: found.teardown.tldrSummary,
+        targetPersona: found.teardown.targetPersona,
+        moatType: found.teardown.moatType,
+        payReasonTags: found.teardown.payReasonTags,
+        groundingSources: found.teardown.groundingSources ?? [],
+        viewCount: found.teardown.viewCount,
+        voteWorthBuilding: found.teardown.voteWorthBuilding,
+        voteTooCrowded: found.teardown.voteTooCrowded,
+        voteBuildingNow: found.teardown.voteBuildingNow,
+        publishedAt: found.teardown.publishedAt,
+        publicMarkdown: split.publicMarkdown,
+        hasGate: split.hasGate,
+        // Strictly omit gated intelligence unless authenticated
+        gatedMarkdown: unlocked ? split.gatedMarkdown : null,
+        painPoints: unlocked ? found.teardown.painPoints : [],
+        painPointCount: found.teardown.painPoints.length,
+        techStack: unlocked ? found.teardown.techStack : null,
+      },
+    });
+  });
+
+  // 5. On-demand Live AI Teardown Generator (Apple Lookup + Reviews + Gemini Search Grounding)
+  app.post('/api/teardowns/generate', async (req, res) => {
+    const storeId = String(req.body?.storeId || '').trim();
+    const countryParam = String(req.body?.country || 'us').toLowerCase();
+    const country: CountryCode = isCountryCode(countryParam) ? countryParam : 'us';
+
+    if (!/^\d{5,15}$/.test(storeId)) {
+      res.status(400).json({
+        error: 'Please enter a valid numeric iOS App Store ID (5–15 digits, e.g. 916366645).',
+      });
+      return;
+    }
+
+    try {
+      const detail = await lookupAppleApp(storeId, country);
+      const reviews = await fetchAppleReviews(storeId, country);
+      const { tools } = radarStore.getGithubTools();
+
+      const { app: generatedApp, teardown } = await generateLiveAppTeardown({
+        detail,
+        reviews,
+        availableTools: tools,
+      });
+
+      radarStore.saveGeneratedTeardown(generatedApp, teardown);
+      res.status(201).json({
+        slug: teardown.slug,
+        title: teardown.title,
+        app: generatedApp,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Failed to generate teardown.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // 6. Opportunity Voter (authenticated, per-user deduplicated)
+  app.post('/api/teardowns/:id/vote', (req, res) => {
+    const user = radarStore.getUserByToken(extractBearerToken(req));
+    if (!user) {
+      res.status(401).json({ error: 'Please sign in to vote on opportunities.' });
+      return;
+    }
+
+    const voteType = req.body?.voteType;
+    if (!isVoteType(voteType)) {
+      res.status(400).json({ error: 'Invalid vote type.' });
+      return;
+    }
+
+    try {
+      const result = radarStore.castVote(user.id, req.params.id, voteType);
+      res.json({
+        voteWorthBuilding: result.teardown.voteWorthBuilding,
+        voteTooCrowded: result.teardown.voteTooCrowded,
+        voteBuildingNow: result.teardown.voteBuildingNow,
+        userVote: result.userVote,
+      });
+    } catch (err) {
+      res.status(404).json({
+        error: err instanceof Error ? err.message : 'Teardown not found.',
+      });
+    }
+  });
+
+  // 7. Developer Discussion Comment (authenticated)
+  app.post('/api/teardowns/:id/comments', (req, res) => {
+    const user = radarStore.getUserByToken(extractBearerToken(req));
+    if (!user) {
+      res.status(401).json({ error: 'Please sign in to post a comment.' });
+      return;
+    }
+
+    try {
+      const comment = radarStore.addComment(
+        user,
+        req.params.id,
+        String(req.body?.body || ''),
+      );
+      res.status(201).json({ comment });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Could not post comment.',
+      });
+    }
+  });
+
+  // 8. GitHub Indie Arsenal
+  app.get('/api/arsenal', (_req, res) => {
+    res.json(radarStore.getGithubTools());
+  });
+
+  app.post('/api/arsenal/sync', async (_req, res) => {
+    try {
+      const fresh = await syncLiveGithubArsenal();
+      if (fresh.length > 0) {
+        radarStore.upsertGithubTools(fresh);
+      }
+      res.json({
+        syncedCount: fresh.length,
+        ...radarStore.getGithubTools(),
+      });
+    } catch (err) {
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? `GitHub sync failed: ${err.message}`
+            : 'Unable to sync GitHub repositories.',
+      });
+    }
+  });
+
+  // 9. Auth routes (scrypt password hashing + Bearer token)
+  app.post('/api/auth/register', (req, res) => {
+    try {
+      const result = radarStore.registerUser(
+        String(req.body?.email || ''),
+        String(req.body?.password || ''),
+        String(req.body?.name || ''),
+      );
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Registration failed.',
+      });
+    }
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    try {
+      const result = radarStore.loginUser(
+        String(req.body?.email || ''),
+        String(req.body?.password || ''),
+      );
+      res.json(result);
+    } catch (err) {
+      res.status(401).json({
+        error: err instanceof Error ? err.message : 'Login failed.',
+      });
+    }
+  });
+
+  app.get('/api/auth/me', (req, res) => {
+    const user = radarStore.getUserByToken(extractBearerToken(req));
+    res.json({ user });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    radarStore.revokeSession(extractBearerToken(req));
+    res.json({ ok: true });
+  });
+
+  // 10. Weekly Digest Subscription
+  app.get('/api/newsletter/stats', (_req, res) => {
+    res.json({ subscriberCount: radarStore.getNewsletterCount() });
+  });
+
+  app.post('/api/newsletter/subscribe', (req, res) => {
+    const email = String(req.body?.email || '');
+    const rawCountries = Array.isArray(req.body?.focusCountries)
+      ? req.body.focusCountries
+      : ['us', 'jp'];
+    const focusCountries = rawCountries.filter((c: unknown): c is CountryCode =>
+      typeof c === 'string' && isCountryCode(c),
+    );
+    const onlyLocalFirstApps = Boolean(req.body?.onlyLocalFirstApps);
+
+    try {
+      const subscription = radarStore.upsertNewsletter(
+        email,
+        focusCountries,
+        onlyLocalFirstApps,
+      );
+      res.status(201).json({
+        subscription,
+        subscriberCount: radarStore.getNewsletterCount(),
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Subscription failed.',
+      });
+    }
+  });
+
+  // 11. Dynamic SEO Sitemap
+  app.get('/sitemap.xml', (_req, res) => {
+    const baseUrl = (process.env.APP_URL || 'https://paidapphunt.icu').replace(
+      /\/+$/,
+      '',
+    );
+    const teardowns = radarStore.listTeardowns();
+    const urls = [
+      `${baseUrl}/`,
+      `${baseUrl}/teardowns`,
+      `${baseUrl}/arsenal`,
+      `${baseUrl}/digest`,
+      ...teardowns.map((t) => `${baseUrl}/teardown/${t.slug}`),
+    ];
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls
+  .map(
+    (u) => `  <url>
+    <loc>${u}</loc>
+    <changefreq>daily</changefreq>
+  </url>`,
+  )
+  .join('\n')}
+</urlset>`;
+    res.type('application/xml').send(xml);
+  });
+
+  // Mount Vite middleware in dev, or serve production dist/
+  const isProd = process.env.NODE_ENV === 'production';
+  const distDir = path.resolve(process.cwd(), 'dist');
+
+  if (!isProd && !fs.existsSync(path.join(distDir, 'index.html'))) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else if (!isProd) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    app.use(express.static(distDir));
+    app.get('/{*splat}', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`PaidAppHunt server listening on http://localhost:${PORT}`);
+  });
+}
+
+startServer();

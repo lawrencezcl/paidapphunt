@@ -1,0 +1,169 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  AUTH_WALL_MARKER,
+  computeArbitrageSignal,
+  filterChartRows,
+  formatRankDelta,
+  isSafeHttpUrl,
+  slugifyAppName,
+  splitTeardownMarkdown,
+} from './radar';
+import type { ChartRow, RadarFilters } from '../types/radar';
+
+const mockRows: ChartRow[] = [
+  {
+    appId: 'ios_1',
+    country: 'us',
+    chartType: 'top_paid',
+    rank: 2,
+    rankDelta: 4,
+    price: 5.99,
+    currency: 'USD',
+    formattedPrice: '$5.99',
+    snapshotDate: '2026-12-08',
+    crossRegionRanks: { us: 2, gb: 3 },
+    arbitrageSignal: 'Strong in US #2 / GB #3 · Open gap in JP, DE',
+    app: {
+      id: 'ios_1',
+      platform: 'ios',
+      storeId: '1164801111',
+      bundleId: 'com.tantsissa.autosleep',
+      name: 'AutoSleep Track Sleep',
+      developer: 'Tantsissa',
+      iconUrl: '',
+      iconAccent: '#1d4ed8',
+      storeUrl: 'https://apps.apple.com/us/app/id1164801111',
+      primaryGenre: 'Health & Fitness',
+      averageRating: 4.8,
+      ratingCount: 52000,
+      fileSizeBytes: 28_000_000,
+      releaseDate: '2016-12-10',
+      currentVersionReleaseDate: '2026-11-18',
+      monetizationType: 'paid_upfront',
+      soloBuildDifficulty: 3,
+      backendDependency: 'local_only',
+      estimatedMvpWeeks: 3,
+      hasTeardown: true,
+      teardownSlug: 'autosleep-ios-1164801111',
+    },
+  },
+  {
+    appId: 'ios_2',
+    country: 'us',
+    chartType: 'top_paid',
+    rank: 1,
+    rankDelta: 999,
+    price: 9.99,
+    currency: 'USD',
+    formattedPrice: '$9.99',
+    snapshotDate: '2026-12-08',
+    crossRegionRanks: { us: 1, jp: 5, de: 2, gb: 1, hk: 4, tw: 6 },
+    arbitrageSignal: null,
+    app: {
+      id: 'ios_2',
+      platform: 'ios',
+      storeId: '904237743',
+      bundleId: 'com.culturedcode.ThingsiPhone',
+      name: 'Things 3',
+      developer: 'Cultured Code',
+      iconUrl: '',
+      iconAccent: '#2563eb',
+      storeUrl: 'https://apps.apple.com/us/app/id904237743',
+      primaryGenre: 'Productivity',
+      averageRating: 4.9,
+      ratingCount: 41000,
+      fileSizeBytes: 42_000_000,
+      releaseDate: '2017-05-18',
+      currentVersionReleaseDate: '2026-11-29',
+      monetizationType: 'paid_upfront',
+      soloBuildDifficulty: 5,
+      backendDependency: 'light_cloud',
+      estimatedMvpWeeks: 6,
+      hasTeardown: true,
+      teardownSlug: 'things-3-ios-904237743',
+    },
+  },
+];
+
+const baseFilters: RadarFilters = {
+  country: 'us',
+  chartType: 'top_paid',
+  localOnly: false,
+  maxDifficulty: null,
+  monetization: 'all',
+  onlyRisingOrNew: false,
+  onlyWithTeardown: false,
+  searchQuery: '',
+  sortBy: 'rank',
+};
+
+test('splitTeardownMarkdown splits public and auth-gated sections accurately', () => {
+  const sample = `## Public Section\nVisible text\n\n${AUTH_WALL_MARKER}\n\n## Gated Section\nLocked text`;
+  const result = splitTeardownMarkdown(sample);
+  assert.equal(result.hasGate, true);
+  assert.equal(result.publicMarkdown, '## Public Section\nVisible text');
+  assert.equal(result.gatedMarkdown, '## Gated Section\nLocked text');
+});
+
+test('splitTeardownMarkdown handles markdown without marker cleanly', () => {
+  const result = splitTeardownMarkdown('## Only Public');
+  assert.equal(result.hasGate, false);
+  assert.equal(result.publicMarkdown, '## Only Public');
+  assert.equal(result.gatedMarkdown, '');
+});
+
+test('filterChartRows enforces local_only and maxDifficulty filters', () => {
+  const result = filterChartRows(mockRows, {
+    ...baseFilters,
+    localOnly: true,
+    maxDifficulty: 4,
+  });
+  assert.equal(result.length, 1);
+  assert.equal(result[0].app.id, 'ios_1');
+});
+
+test('filterChartRows sorts NEW entries ahead of incremental rises when sorting by delta', () => {
+  const result = filterChartRows(mockRows, {
+    ...baseFilters,
+    sortBy: 'delta',
+  });
+  assert.equal(result[0].app.id, 'ios_2');
+  assert.equal(result[1].app.id, 'ios_1');
+});
+
+test('computeArbitrageSignal flags strong market paired with missing regions', () => {
+  const signal = computeArbitrageSignal({ us: 3, de: 8 });
+  assert.ok(signal?.includes('US #3'));
+  assert.ok(signal?.includes('Open gap'));
+
+  const saturated = computeArbitrageSignal({
+    us: 1,
+    jp: 2,
+    gb: 3,
+    de: 4,
+    hk: 5,
+    tw: 6,
+  });
+  assert.equal(saturated, null);
+});
+
+test('formatRankDelta labels NEW, positive, negative, and zero deltas', () => {
+  assert.deepEqual(formatRankDelta(999), { label: 'NEW', direction: 'new' });
+  assert.deepEqual(formatRankDelta(7), { label: '+7', direction: 'up' });
+  assert.deepEqual(formatRankDelta(-3), { label: '-3', direction: 'down' });
+  assert.deepEqual(formatRankDelta(0), { label: '—', direction: 'flat' });
+});
+
+test('slugifyAppName produces deterministic SEO slugs', () => {
+  assert.equal(
+    slugifyAppName('Things 3: To-Do & Tasks!', '904237743'),
+    'things-3-to-do-tasks-ios-904237743',
+  );
+});
+
+test('isSafeHttpUrl rejects javascript and data schemes', () => {
+  assert.equal(isSafeHttpUrl('https://github.com/groue/GRDB.swift'), true);
+  assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
+  assert.equal(isSafeHttpUrl('data:text/html,<script>alert(1)</script>'), false);
+});

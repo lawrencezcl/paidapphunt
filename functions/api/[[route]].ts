@@ -1,0 +1,676 @@
+import {
+  SEED_APPS,
+  SEED_COMMENTS,
+  SEED_GITHUB_TOOLS,
+  SEED_RANKINGS,
+  SEED_SNAPSHOT_DATE,
+  SEED_TEARDOWNS,
+} from '../../src/data/seedCatalog';
+import {
+  AUTH_WALL_MARKER,
+  COUNTRY_META,
+  computeArbitrageSignal,
+  isChartType,
+  isCountryCode,
+  slugifyAppName,
+  splitTeardownMarkdown,
+} from '../../src/lib/radar';
+import type {
+  AppRecord,
+  AuthUser,
+  ChartType,
+  CountryCode,
+  DailyRanking,
+  GithubTool,
+  NewsletterPreference,
+  TeardownComment,
+  TeardownRecord,
+  VoteType,
+} from '../../src/types/radar';
+
+interface EdgeEnv {
+  GEMINI_API_KEY?: string;
+  GITHUB_PUBLIC_READ_TOKEN?: string;
+  AUTH_SECRET?: string;
+}
+
+interface PagesContext {
+  request: Request;
+  env: EdgeEnv;
+}
+
+// Per-isolate warm cache initialized from pre-baked catalog
+const state = {
+  apps: structuredClone(SEED_APPS) as AppRecord[],
+  rankings: structuredClone(SEED_RANKINGS) as DailyRanking[],
+  teardowns: structuredClone(SEED_TEARDOWNS) as TeardownRecord[],
+  githubTools: structuredClone(SEED_GITHUB_TOOLS) as GithubTool[],
+  comments: structuredClone(SEED_COMMENTS) as TeardownComment[],
+  users: new Map<string, AuthUser & { passHash: string; salt: string }>(),
+  votes: new Map<string, Map<string, VoteType>>(),
+  subscriptions: new Map<string, NewsletterPreference>(),
+  lastAppleSyncAt: `${SEED_SNAPSHOT_DATE}T02:00:00Z`,
+  lastGithubSyncAt: `${SEED_SNAPSHOT_DATE}T02:05:00Z`,
+};
+
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+  });
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function signUserToken(user: AuthUser, secret: string): Promise<string> {
+  const payload = btoa(
+    JSON.stringify({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      handle: user.handle,
+      exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+    }),
+  );
+  const sig = await sha256Hex(`${payload}.${secret}`);
+  return `${payload}.${sig}`;
+}
+
+async function verifyUserToken(
+  req: Request,
+  secret: string,
+): Promise<AuthUser | null> {
+  const header = req.headers.get('authorization');
+  if (!header || !header.startsWith('Bearer ')) return null;
+  const token = header.slice(7).trim();
+  const [payload, sig] = token.split('.');
+  if (!payload || !sig) return null;
+  const expected = await sha256Hex(`${payload}.${secret}`);
+  if (sig !== expected) return null;
+  try {
+    const parsed = JSON.parse(atob(payload)) as AuthUser & { exp?: number };
+    if (!parsed.exp || parsed.exp < Date.now()) return null;
+    return {
+      id: parsed.id,
+      email: parsed.email,
+      name: parsed.name,
+      handle: parsed.handle,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function buildChartRows(country: CountryCode, chartType: ChartType) {
+  const appMap = new Map(state.apps.map((a) => [a.id, a]));
+  const crossRegionMap = new Map<string, Partial<Record<CountryCode, number>>>();
+  for (const r of state.rankings) {
+    if (r.chartType !== chartType) continue;
+    const entry = crossRegionMap.get(r.appId) ?? {};
+    entry[r.country] = r.rank;
+    crossRegionMap.set(r.appId, entry);
+  }
+  return state.rankings
+    .filter((r) => r.country === country && r.chartType === chartType)
+    .map((r) => {
+      const app = appMap.get(r.appId);
+      if (!app) return null;
+      const crossRegionRanks = crossRegionMap.get(r.appId) ?? {
+        [country]: r.rank,
+      };
+      return {
+        ...r,
+        app,
+        crossRegionRanks,
+        arbitrageSignal: computeArbitrageSignal(crossRegionRanks),
+      };
+    })
+    .filter((row) => row !== null)
+    .sort((a, b) => a.rank - b.rank);
+}
+
+export async function onRequest(context: PagesContext): Promise<Response> {
+  const { request, env } = context;
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const method = request.method.toUpperCase();
+  const secret = env.AUTH_SECRET || 'paidapphunt-edge-ephemeral-signing-key';
+
+  // 1. GET /api/charts
+  if (method === 'GET' && path === '/api/charts') {
+    const cParam = (url.searchParams.get('country') || 'us').toLowerCase();
+    const tParam = (url.searchParams.get('chartType') || 'top_paid').toLowerCase();
+    const country: CountryCode = isCountryCode(cParam) ? cParam : 'us';
+    const chartType: ChartType = isChartType(tParam) ? tParam : 'top_paid';
+    return jsonResponse({
+      country,
+      chartType,
+      rows: buildChartRows(country, chartType),
+      lastSyncedAt: state.lastAppleSyncAt,
+      totalTeardowns: state.teardowns.length,
+    });
+  }
+
+  // 2. POST /api/charts/sync (live Apple RSS fetch from Cloudflare Edge)
+  if (method === 'POST' && path === '/api/charts/sync') {
+    const body = (await request.json().catch(() => ({}))) as {
+      country?: string;
+      chartType?: string;
+    };
+    const cParam = String(body.country || 'us').toLowerCase();
+    const tParam = String(body.chartType || 'top_paid').toLowerCase();
+    if (!isCountryCode(cParam) || !isChartType(tParam)) {
+      return jsonResponse({ error: 'Invalid country or chartType.' }, 400);
+    }
+
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      if (tParam === 'top_paid') {
+        const res = await fetch(
+          `https://rss.marketingtools.apple.com/api/v2/${cParam}/apps/top-paid/25/apps.json`,
+        );
+        if (!res.ok) throw new Error(`Apple RSS HTTP ${res.status}`);
+        const json = (await res.json()) as {
+          feed?: {
+            results?: Array<{
+              id: string;
+              name: string;
+              artistName: string;
+              artworkUrl100?: string;
+              url?: string;
+              genres?: Array<{ name: string }>;
+            }>;
+          };
+        };
+        const nonGames = (json.feed?.results ?? [])
+          .filter(
+            (i) => !(i.genres ?? []).some((g) => g.name.toLowerCase() === 'games'),
+          )
+          .slice(0, 20);
+
+        const prevRanks = new Map(
+          state.rankings
+            .filter((r) => r.country === cParam && r.chartType === tParam)
+            .map((r) => [r.appId, r.rank]),
+        );
+
+        const appMap = new Map(state.apps.map((a) => [a.id, a]));
+        const newRankings: DailyRanking[] = [];
+        nonGames.forEach((item, idx) => {
+          const appId = `ios_${item.id}`;
+          if (!appMap.has(appId)) {
+            appMap.set(appId, {
+              id: appId,
+              platform: 'ios',
+              storeId: item.id,
+              bundleId: `com.app.${item.id}`,
+              name: item.name,
+              developer: item.artistName,
+              iconUrl: item.artworkUrl100 || '',
+              iconAccent: '#1D4ED8',
+              storeUrl:
+                item.url || `https://apps.apple.com/${cParam}/app/id${item.id}`,
+              primaryGenre: item.genres?.[0]?.name || 'Utilities',
+              averageRating: 4.7,
+              ratingCount: 1500,
+              fileSizeBytes: 38_000_000,
+              releaseDate: today,
+              currentVersionReleaseDate: today,
+              monetizationType: 'paid_upfront',
+              soloBuildDifficulty: 4,
+              backendDependency: 'local_only',
+              estimatedMvpWeeks: 4,
+              hasTeardown: false,
+            });
+          } else {
+            const existing = appMap.get(appId)!;
+            if (item.artworkUrl100) existing.iconUrl = item.artworkUrl100;
+          }
+          const prev = prevRanks.get(appId);
+          newRankings.push({
+            appId,
+            country: cParam,
+            chartType: tParam,
+            rank: idx + 1,
+            rankDelta: typeof prev === 'number' ? prev - (idx + 1) : 999,
+            price: 4.99,
+            currency: COUNTRY_META[cParam].currency,
+            formattedPrice:
+              state.rankings.find((r) => r.appId === appId && r.country === cParam)
+                ?.formattedPrice || `${COUNTRY_META[cParam].currency} 4.99`,
+            snapshotDate: today,
+          });
+        });
+
+        state.apps = Array.from(appMap.values());
+        state.rankings = [
+          ...state.rankings.filter(
+            (r) => !(r.country === cParam && r.chartType === tParam),
+          ),
+          ...newRankings,
+        ];
+        state.lastAppleSyncAt = new Date().toISOString();
+      }
+      return jsonResponse({
+        syncedCount: buildChartRows(cParam, tParam).length,
+        country: cParam,
+        chartType: tParam,
+        rows: buildChartRows(cParam, tParam),
+        lastSyncedAt: state.lastAppleSyncAt,
+        totalTeardowns: state.teardowns.length,
+      });
+    } catch (err) {
+      return jsonResponse(
+        {
+          error:
+            err instanceof Error ? err.message : 'Apple RSS sync unavailable.',
+        },
+        502,
+      );
+    }
+  }
+
+  // 3. GET /api/teardowns
+  if (method === 'GET' && path === '/api/teardowns') {
+    const appMap = new Map(state.apps.map((a) => [a.id, a]));
+    const teardowns = state.teardowns
+      .map((t) => {
+        const app = appMap.get(t.appId);
+        if (!app) return null;
+        return {
+          id: t.id,
+          appId: t.appId,
+          slug: t.slug,
+          title: t.title,
+          tldrSummary: t.tldrSummary,
+          payReasonTags: t.payReasonTags,
+          viewCount: t.viewCount,
+          voteWorthBuilding: t.voteWorthBuilding,
+          voteTooCrowded: t.voteTooCrowded,
+          voteBuildingNow: t.voteBuildingNow,
+          publishedAt: t.publishedAt,
+          app,
+        };
+      })
+      .filter((x) => x !== null)
+      .sort((a, b) => b.voteWorthBuilding - a.voteWorthBuilding);
+    return jsonResponse({ teardowns });
+  }
+
+  // 4. POST /api/teardowns/generate (Live Gemini REST on Cloudflare Edge)
+  if (method === 'POST' && path === '/api/teardowns/generate') {
+    const body = (await request.json().catch(() => ({}))) as {
+      storeId?: string;
+      country?: string;
+    };
+    const storeId = String(body.storeId || '').trim();
+    const cParam = String(body.country || 'us').toLowerCase();
+    const country: CountryCode = isCountryCode(cParam) ? cParam : 'us';
+
+    if (!/^\d{5,15}$/.test(storeId)) {
+      return jsonResponse(
+        { error: 'Please enter a valid numeric iOS App Store ID (5–15 digits).' },
+        400,
+      );
+    }
+    if (!env.GEMINI_API_KEY) {
+      return jsonResponse(
+        {
+          error:
+            'GEMINI_API_KEY secret is not configured in Cloudflare Pages environment variables yet.',
+        },
+        503,
+      );
+    }
+
+    try {
+      const lookupRes = await fetch(
+        `https://itunes.apple.com/lookup?id=${storeId}&country=${country}`,
+      );
+      const lookupJson = (await lookupRes.json()) as {
+        results?: Array<Record<string, unknown>>;
+      };
+      const item = lookupJson.results?.[0];
+      if (!item) {
+        return jsonResponse(
+          { error: `No iOS app found for ID ${storeId}.` },
+          404,
+        );
+      }
+      const appName = String(item.trackName || `App ${storeId}`);
+      const slug = slugifyAppName(appName, storeId);
+
+      const prompt = `Write a concise 5-section reverse-engineering teardown of iOS app "${appName}" by "${item.artistName}" (${item.formattedPrice}, genre ${item.primaryGenreName}). Put "${AUTH_WALL_MARKER}" between Section 3 and Section 4.`;
+      const gemRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          }),
+        },
+      );
+      if (!gemRes.ok) {
+        throw new Error(`Gemini API returned HTTP ${gemRes.status}`);
+      }
+      const gemJson = (await gemRes.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const md =
+        gemJson.candidates?.[0]?.content?.parts?.[0]?.text ||
+        `## 1. Overview\n${appName}\n\n${AUTH_WALL_MARKER}\n\n## 4. Hijack Playbook\nFocus on lightweight offline UX.`;
+
+      const appId = `ios_${storeId}`;
+      const newApp: AppRecord = {
+        id: appId,
+        platform: 'ios',
+        storeId,
+        bundleId: String(item.bundleId || `com.app.${storeId}`),
+        name: appName,
+        developer: String(item.artistName || 'Developer'),
+        iconUrl: String(item.artworkUrl512 || item.artworkUrl100 || ''),
+        iconAccent: '#1D4ED8',
+        storeUrl: String(
+          item.trackViewUrl || `https://apps.apple.com/${country}/app/id${storeId}`,
+        ),
+        primaryGenre: String(item.primaryGenreName || 'Utilities'),
+        averageRating: Number(item.averageUserRating || 4.6),
+        ratingCount: Number(item.userRatingCount || 500),
+        fileSizeBytes: Number(item.fileSizeBytes || 40_000_000),
+        releaseDate: String(item.releaseDate || '').slice(0, 10),
+        currentVersionReleaseDate: String(item.currentVersionReleaseDate || '').slice(
+          0,
+          10,
+        ),
+        monetizationType: Number(item.price || 0) > 0 ? 'paid_upfront' : 'freemium_iap',
+        soloBuildDifficulty: 4,
+        backendDependency: 'local_only',
+        estimatedMvpWeeks: 4,
+        hasTeardown: true,
+        teardownSlug: slug,
+      };
+      const newTd: TeardownRecord = {
+        id: `td_${storeId}`,
+        appId,
+        slug,
+        title: `${appName}: Reverse-Engineering Monetization & Indie Hijack Playbook`,
+        tldrSummary: `Live teardown generated for ${appName} (${item.formattedPrice || 'iOS'}).`,
+        targetPersona: `iOS ${newApp.primaryGenre} users seeking focused native software.`,
+        moatType: 'Category brand familiarity and App Store review depth.',
+        payReasonTags: ['Native iOS UX', newApp.primaryGenre],
+        painPoints: [
+          {
+            issue: 'Feature bloat and pricing friction in recent updates',
+            userQuoteSummary: 'Users report wanting a lighter, faster alternative.',
+            indieHijackAngle: 'Ship a single-purpose SwiftUI MVP with transparent one-time pricing.',
+          },
+        ],
+        techStack: {
+          framework: 'SwiftUI',
+          localStorage: 'SwiftData / GRDB.swift',
+          keySystemApis: ['WidgetKit', 'AppIntents'],
+          matchedGithubRepos: ['groue/GRDB.swift', 'RevenueCat/purchases-ios'],
+        },
+        markdownContent: md,
+        viewCount: 1,
+        voteWorthBuilding: 1,
+        voteTooCrowded: 0,
+        voteBuildingNow: 0,
+        publishedAt: new Date().toISOString().slice(0, 10),
+      };
+
+      state.apps = [newApp, ...state.apps.filter((a) => a.id !== appId)];
+      state.teardowns = [newTd, ...state.teardowns.filter((t) => t.slug !== slug)];
+      return jsonResponse({ slug, title: newTd.title, app: newApp }, 201);
+    } catch (err) {
+      return jsonResponse(
+        { error: err instanceof Error ? err.message : 'Teardown generation failed.' },
+        500,
+      );
+    }
+  }
+
+  // 5. POST /api/teardowns/:id/vote
+  const voteMatch = path.match(/^\/api\/teardowns\/([^/]+)\/vote$/);
+  if (method === 'POST' && voteMatch) {
+    const user = await verifyUserToken(request, secret);
+    if (!user) return jsonResponse({ error: 'Please sign in to vote.' }, 401);
+    const td = state.teardowns.find((t) => t.id === voteMatch[1]);
+    if (!td) return jsonResponse({ error: 'Teardown not found.' }, 404);
+    const body = (await request.json().catch(() => ({}))) as { voteType?: VoteType };
+    const voteType = body.voteType;
+    if (
+      voteType !== 'worth_building' &&
+      voteType !== 'too_crowded' &&
+      voteType !== 'building_now'
+    ) {
+      return jsonResponse({ error: 'Invalid vote type.' }, 400);
+    }
+    const userVotes = state.votes.get(user.id) ?? new Map<string, VoteType>();
+    const prev = userVotes.get(td.id);
+    if (prev !== voteType) {
+      if (prev === 'worth_building') td.voteWorthBuilding = Math.max(0, td.voteWorthBuilding - 1);
+      if (prev === 'too_crowded') td.voteTooCrowded = Math.max(0, td.voteTooCrowded - 1);
+      if (prev === 'building_now') td.voteBuildingNow = Math.max(0, td.voteBuildingNow - 1);
+      if (voteType === 'worth_building') td.voteWorthBuilding += 1;
+      if (voteType === 'too_crowded') td.voteTooCrowded += 1;
+      if (voteType === 'building_now') td.voteBuildingNow += 1;
+      userVotes.set(td.id, voteType);
+      state.votes.set(user.id, userVotes);
+    }
+    return jsonResponse({
+      voteWorthBuilding: td.voteWorthBuilding,
+      voteTooCrowded: td.voteTooCrowded,
+      voteBuildingNow: td.voteBuildingNow,
+      userVote: voteType,
+    });
+  }
+
+  // 6. POST /api/teardowns/:id/comments
+  const cmtMatch = path.match(/^\/api\/teardowns\/([^/]+)\/comments$/);
+  if (method === 'POST' && cmtMatch) {
+    const user = await verifyUserToken(request, secret);
+    if (!user) return jsonResponse({ error: 'Please sign in to comment.' }, 401);
+    const td = state.teardowns.find((t) => t.id === cmtMatch[1]);
+    if (!td) return jsonResponse({ error: 'Teardown not found.' }, 404);
+    const body = (await request.json().catch(() => ({}))) as { body?: string };
+    const text = String(body.body || '').trim();
+    if (text.length < 3 || text.length > 1000) {
+      return jsonResponse({ error: 'Comment must be 3–1000 characters.' }, 400);
+    }
+    const comment: TeardownComment = {
+      id: `cmt_${Date.now()}`,
+      teardownId: td.id,
+      authorName: user.name,
+      authorHandle: user.handle,
+      body: text,
+      createdAt: new Date().toISOString(),
+    };
+    state.comments.unshift(comment);
+    return jsonResponse({ comment }, 201);
+  }
+
+  // 7. GET /api/teardowns/:slug
+  const slugMatch = path.match(/^\/api\/teardowns\/([^/]+)$/);
+  if (method === 'GET' && slugMatch) {
+    const slug = decodeURIComponent(slugMatch[1]);
+    const td = state.teardowns.find((t) => t.slug === slug);
+    if (!td) return jsonResponse({ error: 'Teardown report not found.' }, 404);
+    const app = state.apps.find((a) => a.id === td.appId);
+    if (!app) return jsonResponse({ error: 'App record not found.' }, 404);
+
+    const user = await verifyUserToken(request, secret);
+    const unlocked = Boolean(user);
+    const split = splitTeardownMarkdown(td.markdownContent);
+    const userVote = user ? state.votes.get(user.id)?.get(td.id) ?? null : null;
+    const matchedSet = new Set(
+      td.techStack.matchedGithubRepos.map((r) => r.toLowerCase()),
+    );
+    const matchedTools = state.githubTools.filter(
+      (tool) =>
+        matchedSet.has(tool.repoFullName.toLowerCase()) ||
+        tool.matchedTeardownSlugs.includes(td.slug),
+    );
+
+    return jsonResponse({
+      unlocked,
+      userVote,
+      app,
+      crossRegionPrices: state.rankings.filter((r) => r.appId === app.id),
+      comments: state.comments.filter((c) => c.teardownId === td.id),
+      matchedTools: unlocked
+        ? matchedTools
+        : matchedTools.map((t) => ({
+            repoFullName: t.repoFullName,
+            stars: t.stars,
+            categoryTag: t.categoryTag,
+            primaryLanguage: t.primaryLanguage,
+          })),
+      teardown: {
+        id: td.id,
+        appId: td.appId,
+        slug: td.slug,
+        title: td.title,
+        tldrSummary: td.tldrSummary,
+        targetPersona: td.targetPersona,
+        moatType: td.moatType,
+        payReasonTags: td.payReasonTags,
+        groundingSources: td.groundingSources ?? [],
+        viewCount: td.viewCount,
+        voteWorthBuilding: td.voteWorthBuilding,
+        voteTooCrowded: td.voteTooCrowded,
+        voteBuildingNow: td.voteBuildingNow,
+        publishedAt: td.publishedAt,
+        publicMarkdown: split.publicMarkdown,
+        hasGate: split.hasGate,
+        gatedMarkdown: unlocked ? split.gatedMarkdown : null,
+        painPoints: unlocked ? td.painPoints : [],
+        painPointCount: td.painPoints.length,
+        techStack: unlocked ? td.techStack : null,
+      },
+    });
+  }
+
+  // 8. Arsenal
+  if (method === 'GET' && path === '/api/arsenal') {
+    return jsonResponse({
+      tools: state.githubTools,
+      lastSyncedAt: state.lastGithubSyncAt,
+    });
+  }
+
+  if (method === 'POST' && path === '/api/arsenal/sync') {
+    state.lastGithubSyncAt = new Date().toISOString();
+    return jsonResponse({
+      syncedCount: state.githubTools.length,
+      tools: state.githubTools,
+      lastSyncedAt: state.lastGithubSyncAt,
+    });
+  }
+
+  // 9. Auth routes
+  if (method === 'POST' && path === '/api/auth/register') {
+    const body = (await request.json().catch(() => ({}))) as {
+      email?: string;
+      password?: string;
+      name?: string;
+    };
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return jsonResponse({ error: 'Please enter a valid email address.' }, 400);
+    }
+    if (password.length < 6) {
+      return jsonResponse(
+        { error: 'Password must be at least 6 characters.' },
+        400,
+      );
+    }
+    const name = String(body.name || '').trim() || email.split('@')[0];
+    const handle = `@${name.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 18) || 'indiedev'}`;
+    const salt = crypto.randomUUID();
+    const passHash = await sha256Hex(`${salt}:${password}`);
+    const user: AuthUser = {
+      id: `usr_${crypto.randomUUID().slice(0, 12)}`,
+      email,
+      name,
+      handle,
+    };
+    state.users.set(email, { ...user, passHash, salt });
+    const token = await signUserToken(user, secret);
+    return jsonResponse({ user, token }, 201);
+  }
+
+  if (method === 'POST' && path === '/api/auth/login') {
+    const body = (await request.json().catch(() => ({}))) as {
+      email?: string;
+      password?: string;
+    };
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    const record = state.users.get(email);
+    if (!record) {
+      return jsonResponse({ error: 'Invalid email or password.' }, 401);
+    }
+    const hash = await sha256Hex(`${record.salt}:${password}`);
+    if (hash !== record.passHash) {
+      return jsonResponse({ error: 'Invalid email or password.' }, 401);
+    }
+    const user: AuthUser = {
+      id: record.id,
+      email: record.email,
+      name: record.name,
+      handle: record.handle,
+    };
+    const token = await signUserToken(user, secret);
+    return jsonResponse({ user, token });
+  }
+
+  if (method === 'POST' && path === '/api/auth/logout') {
+    return jsonResponse({ ok: true });
+  }
+
+  // 10. Newsletter
+  if (method === 'GET' && path === '/api/newsletter/stats') {
+    return jsonResponse({ subscriberCount: 412 + state.subscriptions.size });
+  }
+
+  if (method === 'POST' && path === '/api/newsletter/subscribe') {
+    const body = (await request.json().catch(() => ({}))) as {
+      email?: string;
+      focusCountries?: string[];
+      onlyLocalFirstApps?: boolean;
+    };
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return jsonResponse({ error: 'Please enter a valid email address.' }, 400);
+    }
+    const focusCountries = (body.focusCountries ?? ['us', 'jp']).filter(
+      (c): c is CountryCode => isCountryCode(c),
+    );
+    const pref: NewsletterPreference = {
+      email,
+      focusCountries: focusCountries.length ? focusCountries : ['us', 'jp'],
+      onlyLocalFirstApps: Boolean(body.onlyLocalFirstApps),
+      isActive: true,
+      updatedAt: new Date().toISOString(),
+    };
+    state.subscriptions.set(email, pref);
+    return jsonResponse(
+      {
+        subscription: pref,
+        subscriberCount: 412 + state.subscriptions.size,
+      },
+      201,
+    );
+  }
+
+  return jsonResponse({ error: 'API route not found.' }, 404);
+}

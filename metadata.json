@@ -1,0 +1,6 @@
+{
+  "name": "PaidAppHunt",
+  "description": "Global paid iOS app teardown library, 1-2 star pain-point hijack radar, and open-source MVP blueprints for indie developers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

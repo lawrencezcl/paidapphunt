@@ -1,0 +1,143 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-sans: "Public Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.teardown-prose h2 {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-top: 2.25rem;
+  margin-bottom: 0.9rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid rgb(226 232 240);
+}
+
+.dark .teardown-prose h2 {
+  border-bottom-color: rgb(30 41 59);
+}
+
+.teardown-prose h3 {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin-top: 1.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.teardown-prose p {
+  line-height: 1.72;
+  margin-bottom: 1rem;
+  font-size: 0.97rem;
+}
+
+.teardown-prose ul,
+.teardown-prose ol {
+  padding-left: 1.25rem;
+  margin-bottom: 1.1rem;
+  space-y: 0.45rem;
+}
+
+.teardown-prose ul {
+  list-style-type: disc;
+}
+
+.teardown-prose ol {
+  list-style-type: decimal;
+}
+
+.teardown-prose li {
+  line-height: 1.65;
+  margin-bottom: 0.45rem;
+  font-size: 0.95rem;
+}
+
+.teardown-prose blockquote {
+  margin: 1.25rem 0;
+  padding: 0.85rem 1.15rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgb(226 232 240);
+  background: rgb(248 250 252);
+  font-size: 0.92rem;
+}
+
+.dark .teardown-prose blockquote {
+  border-color: rgb(30 41 59);
+  background: rgb(15 23 42);
+}
+
+.teardown-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.25rem 0;
+  font-size: 0.875rem;
+}
+
+.teardown-prose th,
+.teardown-prose td {
+  padding: 0.6rem 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid rgb(226 232 240);
+}
+
+.dark .teardown-prose th,
+.dark .teardown-prose td {
+  border-bottom-color: rgb(30 41 59);
+}
+
+.teardown-prose th {
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.teardown-prose pre {
+  overflow-x: auto;
+  padding: 1rem 1.15rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgb(226 232 240);
+  background: rgb(248 250 252);
+  font-size: 0.84rem;
+  line-height: 1.55;
+  margin: 1.15rem 0;
+}
+
+.dark .teardown-prose pre {
+  border-color: rgb(30 41 59);
+  background: rgb(15 23 42);
+}
+
+.teardown-prose code:not(pre code) {
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.25rem;
+  background: rgb(241 245 249);
+  font-size: 0.85em;
+}
+
+.dark .teardown-prose code:not(pre code) {
+  background: rgb(30 41 59);
+}
