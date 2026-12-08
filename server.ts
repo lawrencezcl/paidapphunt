@@ -9,6 +9,12 @@ import {
   isCountryCode,
   splitTeardownMarkdown,
 } from './src/lib/radar';
+import {
+  buildStaticRouteSeo,
+  buildTeardownSeo,
+  DEFAULT_SITE_URL,
+  injectSeoIntoHtml,
+} from './src/lib/seo';
 import type { CountryCode, PlatformFilter, VoteType } from './src/types/radar';
 import {
   fetchAppleReviews,
@@ -531,33 +537,51 @@ async function startServer() {
     }
   });
 
-  // 11. Dynamic SEO Sitemap
+  // 11. Dynamic SEO Sitemap (all 1,000 iOS + Android teardowns)
   app.get('/sitemap.xml', (_req, res) => {
-    const baseUrl = (process.env.APP_URL || 'https://paidapphunt.icu').replace(
+    const baseUrl = (process.env.APP_URL || DEFAULT_SITE_URL).replace(
       /\/+$/,
       '',
     );
-    const { teardowns } = radarStore.listTeardowns({ page: 1, limit: 100 });
-    const urls = [
-      `${baseUrl}/`,
-      `${baseUrl}/teardowns`,
-      `${baseUrl}/arsenal`,
-      `${baseUrl}/digest`,
-      ...teardowns.map((t) => `${baseUrl}/teardown/${t.slug}`),
+    const { teardowns } = radarStore.listTeardowns({ page: 1, limit: 1500 });
+    const today = new Date().toISOString().slice(0, 10);
+    const escapeXml = (val: string) =>
+      val
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+
+    const entries = [
+      { loc: `${baseUrl}/`, priority: '1.0', changefreq: 'daily' },
+      { loc: `${baseUrl}/teardowns`, priority: '0.9', changefreq: 'daily' },
+      { loc: `${baseUrl}/arsenal`, priority: '0.8', changefreq: 'weekly' },
+      { loc: `${baseUrl}/digest`, priority: '0.8', changefreq: 'weekly' },
+      ...teardowns.map((t) => ({
+        loc: `${baseUrl}/teardown/${encodeURIComponent(t.slug)}`,
+        priority: t.isEditorialPick ? '0.85' : '0.7',
+        changefreq: 'weekly',
+      })),
     ];
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls
+${entries
   .map(
-    (u) => `  <url>
-    <loc>${u}</loc>
-    <changefreq>daily</changefreq>
+    (entry) => `  <url>
+    <loc>${escapeXml(entry.loc)}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>${entry.changefreq}</changefreq>
+    <priority>${entry.priority}</priority>
   </url>`,
   )
   .join('\n')}
 </urlset>`;
-    res.type('application/xml').send(xml);
+    res
+      .type('application/xml')
+      .set('Cache-Control', 'public, max-age=3600')
+      .send(xml);
   });
 
   // Mount Vite middleware in dev, or serve production dist/
@@ -577,9 +601,31 @@ ${urls
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(distDir));
-    app.get('/{*splat}', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.use(express.static(distDir, { index: false }));
+    const templateHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8');
+    const siteOrigin = (process.env.APP_URL || DEFAULT_SITE_URL).replace(/\/+$/, '');
+    app.get('/{*splat}', (req, res) => {
+      const pathname = req.path || '/';
+      if (pathname.startsWith('/teardown/')) {
+        const slug = decodeURIComponent(pathname.slice('/teardown/'.length)).replace(
+          /\/+$/,
+          '',
+        );
+        const found = radarStore.getTeardownBySlug(slug);
+        if (found) {
+          const usPrice =
+            found.crossRegionPrices.find((r) => r.country === 'us' && r.price > 0)
+              ?.price ?? found.crossRegionPrices.find((r) => r.price > 0)?.price;
+          const seo = buildTeardownSeo(found.app, found.teardown, usPrice, siteOrigin);
+          res.type('text/html').send(injectSeoIntoHtml(templateHtml, seo));
+          return;
+        }
+      }
+      const seo = buildStaticRouteSeo(pathname, siteOrigin);
+      if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+        res.set('X-Robots-Tag', 'noindex, nofollow');
+      }
+      res.type('text/html').send(injectSeoIntoHtml(templateHtml, seo));
     });
   }
 

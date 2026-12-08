@@ -23,6 +23,7 @@ import {
   formatFileSize,
   isSafeHttpUrl,
 } from '../lib/radar';
+import { applyDocumentSeo, buildTeardownSeo } from '../lib/seo';
 import type { AuthUser, VoteType } from '../types/radar';
 import { AppIcon } from './AppIcon';
 import { IndieEconomicsCalculator } from './IndieEconomicsCalculator';
@@ -98,6 +99,16 @@ export function TeardownDetailView({
   useEffect(() => {
     loadTeardown();
   }, [loadTeardown]);
+
+  useEffect(() => {
+    if (!data) return;
+    const usPrice =
+      data.crossRegionPrices.find((p) => p.country === 'us' && p.price > 0)?.price ??
+      data.crossRegionPrices.find((p) => p.price > 0)?.price;
+    const origin =
+      typeof window !== 'undefined' ? window.location.origin : undefined;
+    applyDocumentSeo(buildTeardownSeo(data.app, data.teardown, usPrice, origin));
+  }, [data]);
 
   useEffect(() => {
     const onScroll = () => {

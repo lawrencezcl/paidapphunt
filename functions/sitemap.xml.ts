@@ -1,30 +1,53 @@
 import { FULL_CATALOG } from '../src/data/catalogLoader';
+import { SEED_TEARDOWNS } from '../src/data/seedCatalog';
+import { DEFAULT_SITE_URL } from '../src/lib/seo';
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
 
 export async function onRequest(): Promise<Response> {
-  const baseUrl = 'https://paidapphunt.icu';
-  const urls = [
-    `${baseUrl}/`,
-    `${baseUrl}/teardowns`,
-    `${baseUrl}/arsenal`,
-    `${baseUrl}/digest`,
+  const baseUrl = DEFAULT_SITE_URL;
+  const lastmod = new Date().toISOString().slice(0, 10);
+  const editorialIds = new Set(SEED_TEARDOWNS.map((t) => t.appId));
+
+  const entries: Array<{ loc: string; priority: string; changefreq: string }> = [
+    { loc: `${baseUrl}/`, priority: '1.0', changefreq: 'daily' },
+    { loc: `${baseUrl}/teardowns`, priority: '0.9', changefreq: 'daily' },
+    { loc: `${baseUrl}/arsenal`, priority: '0.8', changefreq: 'weekly' },
+    { loc: `${baseUrl}/digest`, priority: '0.8', changefreq: 'weekly' },
     ...FULL_CATALOG.apps
-      .filter((a) => a.teardownSlug)
-      .map((a) => `${baseUrl}/teardown/${a.teardownSlug}`),
+      .filter((a) => Boolean(a.teardownSlug))
+      .map((a) => ({
+        loc: `${baseUrl}/teardown/${encodeURIComponent(a.teardownSlug!)}`,
+        priority: editorialIds.has(a.id) ? '0.85' : '0.7',
+        changefreq: 'weekly',
+      })),
   ];
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls
+${entries
   .map(
-    (u) => `  <url>
-    <loc>${u}</loc>
-    <changefreq>daily</changefreq>
+    (entry) => `  <url>
+    <loc>${escapeXml(entry.loc)}</loc>
+    <lastmod>${lastmod}</lastmod>
+    <changefreq>${entry.changefreq}</changefreq>
+    <priority>${entry.priority}</priority>
   </url>`,
   )
   .join('\n')}
 </urlset>`;
 
   return new Response(xml, {
-    headers: { 'Content-Type': 'application/xml; charset=utf-8' },
+    headers: {
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+    },
   });
 }

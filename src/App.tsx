@@ -11,6 +11,7 @@ import { TopBar, type ActiveRoute } from './components/TopBar';
 import { useWatchlist } from './hooks/useWatchlist';
 import { api } from './lib/api';
 import type { Locale } from './lib/i18n';
+import { applyDocumentSeo, buildStaticRouteSeo } from './lib/seo';
 import type { AuthUser, CountryCode } from './types/radar';
 
 function parsePath(pathname: string): {
@@ -75,19 +76,14 @@ export default function App() {
 
   useEffect(() => {
     if (teardownSlug) {
+      // TeardownDetailView applies full Article + SoftwareApplication SEO once loaded
       document.title = `${teardownSlug.split(/-(?:ios|aos)-/)[0]} Teardown – PaidAppHunt`;
-    } else if (route === 'arsenal') {
-      document.title = 'GitHub Indie Arsenal – PaidAppHunt';
-    } else if (route === 'teardowns') {
-      document.title = '1,000 Paid iOS & Android Teardowns – PaidAppHunt';
-    } else if (route === 'digest') {
-      document.title = 'Weekly Paid-App Digest – PaidAppHunt';
-    } else if (route === 'admin') {
-      document.title = 'Admin Editorial Studio – PaidAppHunt';
-    } else {
-      document.title = 'PaidAppHunt – 1,000 Paid iOS & Android App Teardowns & Indie Radar';
+      return;
     }
-  }, [route, teardownSlug]);
+    const origin =
+      typeof window !== 'undefined' ? window.location.origin : undefined;
+    applyDocumentSeo(buildStaticRouteSeo(pathname, origin));
+  }, [pathname, teardownSlug]);
 
   const navigate = useCallback((nextPath: string) => {
     if (nextPath !== window.location.pathname) {

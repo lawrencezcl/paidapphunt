@@ -53,8 +53,14 @@ export function TeardownsDirectoryView({
   const [onlyEasy, setOnlyEasy] = useState<boolean>(false);
   const [onlySaved, setOnlySaved] = useState<boolean>(false);
   const [selectedGenre, setSelectedGenre] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [debouncedQuery, setDebouncedQuery] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('q') ?? '';
+  });
+  const [debouncedQuery, setDebouncedQuery] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return (new URLSearchParams(window.location.search).get('q') ?? '').trim();
+  });
   const [layout, setLayout] = useState<'list' | 'grid'>('list');
 
   // Debounce search input cleanly so typing doesn't hammer the API

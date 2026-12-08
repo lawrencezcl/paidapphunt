@@ -1,6 +1,6 @@
 {
   "name": "PaidAppHunt",
-  "description": "Global paid iOS app teardown library, 1-2 star pain-point hijack radar, and open-source MVP blueprints for indie developers.",
+  "description": "Track 1,000 profitable paid iOS & Android apps across 6 markets, inspect 1–2 star hijack opportunities, and study open-source MVP blueprints on PaidAppHunt.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
