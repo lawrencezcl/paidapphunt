@@ -5,12 +5,14 @@ import { isSafeHttpUrl } from '../lib/radar';
 interface ScreenshotGalleryProps {
   appName: string;
   screenshots: string[];
+  platform?: 'ios' | 'android';
   compact?: boolean;
 }
 
 export function ScreenshotGallery({
   appName,
   screenshots,
+  platform = 'ios',
   compact = false,
 }: ScreenshotGalleryProps) {
   const validShots = screenshots.filter((u) => isSafeHttpUrl(u));
@@ -44,11 +46,13 @@ export function ScreenshotGallery({
     return null;
   }
 
+  const storeLabel = platform === 'android' ? 'Google Play' : 'App Store';
+
   return (
-    <section aria-label={`${appName} App Store screenshots`} className="space-y-3">
+    <section aria-label={`${appName} ${storeLabel} screenshots`} className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-          Official App Store Screens ·{' '}
+          Official {storeLabel} Screens ·{' '}
           <span className="font-mono tabular-nums">{visibleShots.length}</span>{' '}
           captured · Click any screen to inspect
         </p>

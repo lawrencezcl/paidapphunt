@@ -75,17 +75,17 @@ export default function App() {
 
   useEffect(() => {
     if (teardownSlug) {
-      document.title = `${teardownSlug.split('-ios-')[0]} Teardown – PaidAppHunt`;
+      document.title = `${teardownSlug.split(/-(?:ios|aos)-/)[0]} Teardown – PaidAppHunt`;
     } else if (route === 'arsenal') {
       document.title = 'GitHub Indie Arsenal – PaidAppHunt';
     } else if (route === 'teardowns') {
-      document.title = 'Paid App Teardown Library – PaidAppHunt';
+      document.title = '1,000 Paid iOS & Android Teardowns – PaidAppHunt';
     } else if (route === 'digest') {
       document.title = 'Weekly Paid-App Digest – PaidAppHunt';
     } else if (route === 'admin') {
       document.title = 'Admin Editorial Studio – PaidAppHunt';
     } else {
-      document.title = 'PaidAppHunt – Global Paid iOS App Teardowns & Indie Radar';
+      document.title = 'PaidAppHunt – 1,000 Paid iOS & Android App Teardowns & Indie Radar';
     }
   }, [route, teardownSlug]);
 

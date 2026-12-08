@@ -1,8 +1,6 @@
+import { FULL_CATALOG } from '../../src/data/catalogLoader';
 import {
-  SEED_APPS,
   SEED_COMMENTS,
-  SEED_GITHUB_TOOLS,
-  SEED_RANKINGS,
   SEED_SNAPSHOT_DATE,
   SEED_TEARDOWNS,
 } from '../../src/data/seedCatalog';
@@ -18,6 +16,7 @@ import {
   slugifyAppName,
   splitTeardownMarkdown,
 } from '../../src/lib/radar';
+import { synthesizeDetailedTeardown } from '../../src/lib/teardownSynthesizer';
 import type {
   AppRecord,
   AuthUser,
@@ -28,6 +27,7 @@ import type {
   DailyRanking,
   GithubTool,
   NewsletterPreference,
+  PlatformFilter,
   TeardownComment,
   TeardownRecord,
   TeardownStatus,
@@ -46,12 +46,12 @@ interface PagesContext {
   env: EdgeEnv;
 }
 
-// Per-isolate warm cache initialized from pre-baked catalog
+// Per-isolate warm cache initialized from full 1,000-app (500 iOS + 500 Android) catalog
 const state = {
-  apps: structuredClone(SEED_APPS) as AppRecord[],
-  rankings: structuredClone(SEED_RANKINGS) as DailyRanking[],
+  apps: structuredClone(FULL_CATALOG.apps) as AppRecord[],
+  rankings: structuredClone(FULL_CATALOG.rankings) as DailyRanking[],
   teardowns: structuredClone(SEED_TEARDOWNS) as TeardownRecord[],
-  githubTools: structuredClone(SEED_GITHUB_TOOLS) as GithubTool[],
+  githubTools: structuredClone(FULL_CATALOG.githubTools) as GithubTool[],
   comments: structuredClone(SEED_COMMENTS) as TeardownComment[],
   users: new Map<string, AuthUser & { passHash: string; salt: string }>(),
   votes: new Map<string, Map<string, VoteType>>(),
@@ -143,7 +143,21 @@ async function verifyAdminToken(req: Request, secret: string): Promise<boolean> 
   }
 }
 
-function buildChartRows(country: CountryCode, chartType: ChartType) {
+function getCatalogTotals(): { all: number; ios: number; android: number } {
+  let ios = 0;
+  let android = 0;
+  for (const a of state.apps) {
+    if (a.platform === 'android') android += 1;
+    else ios += 1;
+  }
+  return { all: ios + android, ios, android };
+}
+
+function buildChartRows(
+  country: CountryCode,
+  chartType: ChartType,
+  platform: PlatformFilter = 'all',
+) {
   const publishedByApp = new Map<string, TeardownRecord>();
   for (const td of state.teardowns) {
     if (isPublishedTeardown(td)) {
@@ -158,8 +172,11 @@ function buildChartRows(country: CountryCode, chartType: ChartType) {
         a.id,
         {
           ...a,
-          hasTeardown: Boolean(pub),
-          teardownSlug: pub?.slug,
+          hasTeardown: true,
+          teardownSlug:
+            pub?.slug ||
+            a.teardownSlug ||
+            slugifyAppName(a.name, a.storeId, a.platform),
         },
       ];
     }),
@@ -176,6 +193,7 @@ function buildChartRows(country: CountryCode, chartType: ChartType) {
     .map((r) => {
       const app = appMap.get(r.appId);
       if (!app) return null;
+      if (platform !== 'all' && app.platform !== platform) return null;
       const crossRegionRanks = crossRegionMap.get(r.appId) ?? {
         [country]: r.rank,
       };
@@ -187,10 +205,13 @@ function buildChartRows(country: CountryCode, chartType: ChartType) {
       };
     })
     .filter((row) => row !== null)
-    .sort((a, b) => a.rank - b.rank);
+    .sort((a, b) => a.rank - b.rank || b.app.ratingCount - a.app.ratingCount);
 }
 
-function buildCrossCountryMatrix(chartType: ChartType): CrossCountryMatrixRow[] {
+function buildCrossCountryMatrix(
+  chartType: ChartType,
+  platform: PlatformFilter = 'all',
+): CrossCountryMatrixRow[] {
   const publishedByApp = new Map<string, TeardownRecord>();
   for (const td of state.teardowns) {
     if (isPublishedTeardown(td)) {
@@ -204,8 +225,11 @@ function buildCrossCountryMatrix(chartType: ChartType): CrossCountryMatrixRow[] 
         a.id,
         {
           ...a,
-          hasTeardown: Boolean(pub),
-          teardownSlug: pub?.slug,
+          hasTeardown: true,
+          teardownSlug:
+            pub?.slug ||
+            a.teardownSlug ||
+            slugifyAppName(a.name, a.storeId, a.platform),
         },
       ];
     }),
@@ -249,6 +273,7 @@ function buildCrossCountryMatrix(chartType: ChartType): CrossCountryMatrixRow[] 
   for (const [appId, data] of grouped.entries()) {
     const app = appMap.get(appId);
     if (!app) continue;
+    if (platform !== 'all' && app.platform !== platform) continue;
     rows.push({
       app,
       ranksByCountry: data.ranks,
@@ -270,6 +295,22 @@ function buildCrossCountryMatrix(chartType: ChartType): CrossCountryMatrixRow[] 
   return rows;
 }
 
+function ensureEdgeTeardown(teardownId: string): TeardownRecord | null {
+  const existing = state.teardowns.find((t) => t.id === teardownId);
+  if (existing) return existing;
+  if (teardownId.startsWith('td_')) {
+    const appId = teardownId.slice(3);
+    const app = state.apps.find((a) => a.id === appId);
+    if (app) {
+      const rankings = state.rankings.filter((r) => r.appId === app.id);
+      const synth = synthesizeDetailedTeardown(app, rankings);
+      state.teardowns.push(synth);
+      return synth;
+    }
+  }
+  return null;
+}
+
 export async function onRequest(context: PagesContext): Promise<Response> {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -281,26 +322,38 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   if (method === 'GET' && path === '/api/charts') {
     const cParam = (url.searchParams.get('country') || 'us').toLowerCase();
     const tParam = (url.searchParams.get('chartType') || 'top_paid').toLowerCase();
+    const pParam = (url.searchParams.get('platform') || 'all').toLowerCase();
     const country: CountryCode = isCountryCode(cParam) ? cParam : 'us';
     const chartType: ChartType = isChartType(tParam) ? tParam : 'top_paid';
+    const platform: PlatformFilter =
+      pParam === 'ios' || pParam === 'android' ? pParam : 'all';
+    const catalogTotals = getCatalogTotals();
     return jsonResponse({
       country,
       chartType,
-      rows: buildChartRows(country, chartType),
+      platform,
+      rows: buildChartRows(country, chartType, platform),
       lastSyncedAt: state.lastAppleSyncAt,
-      totalTeardowns: state.teardowns.filter(isPublishedTeardown).length,
+      totalTeardowns: catalogTotals.all,
+      catalogTotals,
     });
   }
 
   // 1B. GET /api/charts/matrix
   if (method === 'GET' && path === '/api/charts/matrix') {
     const tParam = (url.searchParams.get('chartType') || 'top_paid').toLowerCase();
+    const pParam = (url.searchParams.get('platform') || 'all').toLowerCase();
     const chartType: ChartType = isChartType(tParam) ? tParam : 'top_paid';
+    const platform: PlatformFilter =
+      pParam === 'ios' || pParam === 'android' ? pParam : 'all';
+    const catalogTotals = getCatalogTotals();
     return jsonResponse({
       chartType,
-      rows: buildCrossCountryMatrix(chartType),
+      platform,
+      rows: buildCrossCountryMatrix(chartType, platform),
       lastSyncedAt: state.lastAppleSyncAt,
-      totalTeardowns: state.teardowns.filter(isPublishedTeardown).length,
+      totalTeardowns: catalogTotals.all,
+      catalogTotals,
     });
   }
 
@@ -424,35 +477,117 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
   }
 
-  // 3. GET /api/teardowns (published only)
+  // 3. GET /api/teardowns (Paginated across 1,000 iOS + Android apps)
   if (method === 'GET' && path === '/api/teardowns') {
-    const appMap = new Map(state.apps.map((a) => [a.id, a]));
-    const teardowns = state.teardowns
-      .filter(isPublishedTeardown)
-      .map((t) => {
-        const app = appMap.get(t.appId);
-        if (!app) return null;
+    const pParam = (url.searchParams.get('platform') || 'all').toLowerCase();
+    const platform: PlatformFilter =
+      pParam === 'ios' || pParam === 'android' ? pParam : 'all';
+    const genre = (url.searchParams.get('genre') || 'all').trim();
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const onlyEasy = url.searchParams.get('onlyEasy') === 'true';
+    const savedRaw = (url.searchParams.get('savedIds') || '').trim();
+    const savedSet = savedRaw ? new Set(savedRaw.split(',').filter(Boolean)) : null;
+    const pageReq = Number(url.searchParams.get('page') || 1) || 1;
+    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 24) || 24));
+
+    const customByApp = new Map<string, TeardownRecord>();
+    for (const td of state.teardowns) {
+      if (isPublishedTeardown(td)) customByApp.set(td.appId, td);
+    }
+
+    const primaryRankingByApp = new Map<string, DailyRanking>();
+    for (const r of state.rankings) {
+      const prev = primaryRankingByApp.get(r.appId);
+      if (!prev || r.country === 'us') primaryRankingByApp.set(r.appId, r);
+    }
+
+    const genreSet = new Set<string>();
+    const allItems = state.apps.map((app) => {
+      genreSet.add(app.primaryGenre);
+      const custom = customByApp.get(app.id);
+      if (custom) {
         return {
-          id: t.id,
-          appId: t.appId,
-          slug: t.slug,
-          status: t.status,
-          title: t.title,
-          tldrSummary: t.tldrSummary,
-          payReasonTags: t.payReasonTags,
-          screenshots: t.screenshots?.length ? t.screenshots : app.screenshots,
-          readMinutes: estimateReadMinutes(t.markdownContent),
-          viewCount: t.viewCount,
-          voteWorthBuilding: t.voteWorthBuilding,
-          voteTooCrowded: t.voteTooCrowded,
-          voteBuildingNow: t.voteBuildingNow,
-          publishedAt: t.publishedAt,
-          app,
+          id: custom.id,
+          appId: custom.appId,
+          slug: custom.slug,
+          status: custom.status,
+          title: custom.title,
+          tldrSummary: custom.tldrSummary,
+          payReasonTags: custom.payReasonTags,
+          screenshots: custom.screenshots?.length ? custom.screenshots : app.screenshots,
+          readMinutes: estimateReadMinutes(custom.markdownContent),
+          viewCount: custom.viewCount,
+          voteWorthBuilding: custom.voteWorthBuilding,
+          voteTooCrowded: custom.voteTooCrowded,
+          voteBuildingNow: custom.voteBuildingNow,
+          publishedAt: custom.publishedAt,
+          isEditorialPick: true,
+          app: { ...app, hasTeardown: true, teardownSlug: custom.slug },
         };
-      })
-      .filter((x) => x !== null)
-      .sort((a, b) => b.voteWorthBuilding - a.voteWorthBuilding);
-    return jsonResponse({ teardowns });
+      }
+      const rank = primaryRankingByApp.get(app.id);
+      const synth = synthesizeDetailedTeardown(app, rank ? [rank] : []);
+      return {
+        id: synth.id,
+        appId: synth.appId,
+        slug: synth.slug,
+        status: synth.status,
+        title: synth.title,
+        tldrSummary: synth.tldrSummary,
+        payReasonTags: synth.payReasonTags,
+        screenshots: app.screenshots,
+        readMinutes: 4,
+        viewCount: synth.viewCount,
+        voteWorthBuilding: synth.voteWorthBuilding,
+        voteTooCrowded: synth.voteTooCrowded,
+        voteBuildingNow: synth.voteBuildingNow,
+        publishedAt: synth.publishedAt,
+        isEditorialPick: false,
+        app: { ...app, hasTeardown: true, teardownSlug: synth.slug },
+      };
+    });
+
+    const filtered = allItems.filter((item) => {
+      if (platform !== 'all' && item.app.platform !== platform) return false;
+      if (genre && genre !== 'all' && item.app.primaryGenre !== genre) return false;
+      if (onlyEasy && item.app.soloBuildDifficulty > 4) return false;
+      if (savedSet && !savedSet.has(item.app.id)) return false;
+      if (q) {
+        const hay = [
+          item.title,
+          item.tldrSummary,
+          item.app.name,
+          item.app.developer,
+          item.app.primaryGenre,
+          item.app.storeId,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    filtered.sort(
+      (a, b) =>
+        Number(b.isEditorialPick) - Number(a.isEditorialPick) ||
+        b.voteWorthBuilding - a.voteWorthBuilding ||
+        b.app.ratingCount - a.app.ratingCount,
+    );
+
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const page = Math.min(totalPages, Math.max(1, pageReq));
+    const start = (page - 1) * limit;
+
+    return jsonResponse({
+      teardowns: filtered.slice(start, start + limit),
+      total,
+      page,
+      totalPages,
+      platformCounts: getCatalogTotals(),
+      genres: Array.from(genreSet).sort((a, b) => a.localeCompare(b)),
+    });
   }
 
   // 4. POST /api/teardowns/generate (Live Gemini REST on Cloudflare Edge)
@@ -951,7 +1086,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   if (method === 'POST' && voteMatch) {
     const user = await verifyUserToken(request, secret);
     if (!user) return jsonResponse({ error: 'Please sign in to vote.' }, 401);
-    const td = state.teardowns.find((t) => t.id === voteMatch[1]);
+    const td = ensureEdgeTeardown(decodeURIComponent(voteMatch[1]));
     if (!td) return jsonResponse({ error: 'Teardown not found.' }, 404);
     const body = (await request.json().catch(() => ({}))) as { voteType?: VoteType };
     const voteType = body.voteType;
@@ -987,7 +1122,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   if (method === 'POST' && cmtMatch) {
     const user = await verifyUserToken(request, secret);
     if (!user) return jsonResponse({ error: 'Please sign in to comment.' }, 401);
-    const td = state.teardowns.find((t) => t.id === cmtMatch[1]);
+    const td = ensureEdgeTeardown(decodeURIComponent(cmtMatch[1]));
     if (!td) return jsonResponse({ error: 'Teardown not found.' }, 404);
     const body = (await request.json().catch(() => ({}))) as { body?: string };
     const text = String(body.body || '').trim();
@@ -1006,14 +1141,27 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     return jsonResponse({ comment }, 201);
   }
 
-  // 7. GET /api/teardowns/:slug (published only)
+  // 7. GET /api/teardowns/:slug (published custom OR on-demand 1,000-app detailed synthesis)
   const slugMatch = path.match(/^\/api\/teardowns\/([^/]+)$/);
   if (method === 'GET' && slugMatch) {
     const slug = decodeURIComponent(slugMatch[1]);
-    const td = state.teardowns.find((t) => t.slug === slug && isPublishedTeardown(t));
-    if (!td) return jsonResponse({ error: 'Teardown report not found.' }, 404);
-    const app = state.apps.find((a) => a.id === td.appId);
-    if (!app) return jsonResponse({ error: 'App record not found.' }, 404);
+    let td = state.teardowns.find((t) => t.slug === slug && isPublishedTeardown(t));
+    let app: AppRecord | undefined;
+
+    if (td) {
+      app = state.apps.find((a) => a.id === td!.appId);
+    } else {
+      app = state.apps.find(
+        (a) =>
+          (a.teardownSlug || slugifyAppName(a.name, a.storeId, a.platform)) === slug,
+      );
+      if (app) {
+        const appRankings = state.rankings.filter((r) => r.appId === app!.id);
+        td = synthesizeDetailedTeardown(app, appRankings);
+      }
+    }
+
+    if (!td || !app) return jsonResponse({ error: 'Teardown report not found.' }, 404);
 
     const user = await verifyUserToken(request, secret);
     const unlocked = Boolean(user);

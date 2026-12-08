@@ -12,6 +12,7 @@ import type {
   GroundingSource,
   NewsletterPreference,
   PainPoint,
+  PlatformFilter,
   TeardownComment,
   TeardownRecord,
   TeardownStatus,
@@ -19,20 +20,30 @@ import type {
   VoteType,
 } from '../types/radar';
 
+export interface CatalogTotals {
+  all: number;
+  ios: number;
+  android: number;
+}
+
 export interface ChartsResponse {
   country: CountryCode;
   chartType: ChartType;
+  platform?: PlatformFilter;
   rows: ChartRow[];
   lastSyncedAt: string;
   totalTeardowns: number;
+  catalogTotals?: CatalogTotals;
   syncedCount?: number;
 }
 
 export interface CrossCountryMatrixResponse {
   chartType: ChartType;
+  platform?: PlatformFilter;
   rows: CrossCountryMatrixRow[];
   lastSyncedAt: string;
   totalTeardowns: number;
+  catalogTotals?: CatalogTotals;
 }
 
 export interface TeardownSummary {
@@ -50,7 +61,17 @@ export interface TeardownSummary {
   voteTooCrowded: number;
   voteBuildingNow: number;
   publishedAt: string;
+  isEditorialPick?: boolean;
   app: AppRecord;
+}
+
+export interface TeardownsListResponse {
+  teardowns: TeardownSummary[];
+  total: number;
+  page: number;
+  totalPages: number;
+  platformCounts: CatalogTotals;
+  genres: string[];
 }
 
 export interface TeardownDetailResponse {
@@ -128,14 +149,21 @@ async function request<T>(
 }
 
 export const api = {
-  getCharts: (country: CountryCode, chartType: ChartType) =>
+  getCharts: (
+    country: CountryCode,
+    chartType: ChartType,
+    platform: PlatformFilter = 'all',
+  ) =>
     request<ChartsResponse>(
-      `/api/charts?country=${encodeURIComponent(country)}&chartType=${encodeURIComponent(chartType)}`,
+      `/api/charts?country=${encodeURIComponent(country)}&chartType=${encodeURIComponent(chartType)}&platform=${encodeURIComponent(platform)}`,
     ),
 
-  getCrossCountryMatrix: (chartType: ChartType) =>
+  getCrossCountryMatrix: (
+    chartType: ChartType,
+    platform: PlatformFilter = 'all',
+  ) =>
     request<CrossCountryMatrixResponse>(
-      `/api/charts/matrix?chartType=${encodeURIComponent(chartType)}`,
+      `/api/charts/matrix?chartType=${encodeURIComponent(chartType)}&platform=${encodeURIComponent(platform)}`,
     ),
 
   syncCharts: (country: CountryCode, chartType: ChartType) =>
@@ -144,8 +172,26 @@ export const api = {
       body: JSON.stringify({ country, chartType }),
     }),
 
-  listTeardowns: () =>
-    request<{ teardowns: TeardownSummary[] }>('/api/teardowns'),
+  listTeardowns: (params?: {
+    platform?: PlatformFilter;
+    genre?: string;
+    q?: string;
+    onlyEasy?: boolean;
+    savedIds?: string[];
+    page?: number;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.platform && params.platform !== 'all') qs.set('platform', params.platform);
+    if (params?.genre && params.genre !== 'all') qs.set('genre', params.genre);
+    if (params?.q?.trim()) qs.set('q', params.q.trim());
+    if (params?.onlyEasy) qs.set('onlyEasy', 'true');
+    if (params?.savedIds?.length) qs.set('savedIds', params.savedIds.join(','));
+    if (params?.page && params.page > 1) qs.set('page', String(params.page));
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<TeardownsListResponse>(`/api/teardowns${suffix}`);
+  },
 
   getTeardown: (slug: string, token?: string | null) =>
     request<TeardownDetailResponse>(

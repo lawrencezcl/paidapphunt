@@ -276,3 +276,32 @@ test('extractUniqueGenres returns deduplicated alphabetically sorted genres', ()
   assert.deepEqual(genres, ['Health & Fitness', 'Productivity', 'Utilities']);
 });
 
+test('FULL_CATALOG provides exact 500 iOS and 500 Android apps, all with teardown slugs', async () => {
+  const { FULL_CATALOG } = await import('../data/catalogLoader');
+  const ios = FULL_CATALOG.apps.filter((a) => a.platform === 'ios');
+  const aos = FULL_CATALOG.apps.filter((a) => a.platform === 'android');
+  assert.equal(ios.length, 500);
+  assert.equal(aos.length, 500);
+  assert.equal(FULL_CATALOG.apps.length, 1000);
+  assert.ok(FULL_CATALOG.apps.every((a) => a.hasTeardown && Boolean(a.teardownSlug)));
+});
+
+test('synthesizeDetailedTeardown produces complete 5-section report with auth split and platform stack', async () => {
+  const { FULL_CATALOG } = await import('../data/catalogLoader');
+  const { synthesizeDetailedTeardown } = await import('./teardownSynthesizer');
+
+  const sampleAos = FULL_CATALOG.apps.find((a) => a.platform === 'android')!;
+  const aosRankings = FULL_CATALOG.rankings.filter((r) => r.appId === sampleAos.id);
+  const td = synthesizeDetailedTeardown(sampleAos, aosRankings);
+  const split = splitTeardownMarkdown(td.markdownContent);
+
+  assert.equal(td.status, 'published');
+  assert.equal(split.hasGate, true);
+  assert.ok(split.publicMarkdown.includes('## 1.'));
+  assert.ok(split.gatedMarkdown.includes('## 4.'));
+  assert.ok(split.gatedMarkdown.includes('CREATE TABLE'));
+  assert.equal(td.painPoints.length, 3);
+  assert.ok(td.techStack.framework.includes('Kotlin'));
+});
+
+

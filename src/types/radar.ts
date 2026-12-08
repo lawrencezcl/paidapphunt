@@ -1,5 +1,9 @@
 export type CountryCode = 'us' | 'jp' | 'gb' | 'de' | 'hk' | 'tw';
 
+export type Platform = 'ios' | 'android';
+
+export type PlatformFilter = 'all' | Platform;
+
 export type ChartType = 'top_paid' | 'top_grossing_tools';
 
 export type MonetizationType = 'paid_upfront' | 'subscription' | 'freemium_iap';
@@ -40,6 +44,7 @@ export interface AppRecord {
   estimatedMvpWeeks: number;
   hasTeardown: boolean;
   teardownSlug?: string;
+  descriptionSnippet?: string;
 }
 
 export interface DailyRanking {
@@ -157,6 +162,7 @@ export interface IndieBreakEvenResult {
 export interface RadarFilters {
   country: CountryCode;
   chartType: ChartType;
+  platform?: PlatformFilter;
   localOnly: boolean;
   maxDifficulty: number | null; // e.g., 4 means <= 4
   monetization: MonetizationType | 'all';

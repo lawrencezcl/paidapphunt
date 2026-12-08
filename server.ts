@@ -9,7 +9,7 @@ import {
   isCountryCode,
   splitTeardownMarkdown,
 } from './src/lib/radar';
-import type { CountryCode, VoteType } from './src/types/radar';
+import type { CountryCode, PlatformFilter, VoteType } from './src/types/radar';
 import {
   fetchAppleReviews,
   fetchLiveAppleChart,
@@ -39,28 +39,36 @@ async function startServer() {
 
   app.use(express.json({ limit: '1mb' }));
 
-  // 1. Global Paid Chart Radar
+  // 1. Global Paid Chart Radar (iOS + Android)
   app.get('/api/charts', (req, res) => {
     const countryParam = String(req.query.country || 'us').toLowerCase();
     const chartTypeParam = String(req.query.chartType || 'top_paid').toLowerCase();
+    const platformParam = String(req.query.platform || 'all').toLowerCase();
     const country: CountryCode = isCountryCode(countryParam) ? countryParam : 'us';
     const chartType = isChartType(chartTypeParam) ? chartTypeParam : 'top_paid';
+    const platform: PlatformFilter =
+      platformParam === 'ios' || platformParam === 'android' ? platformParam : 'all';
 
-    const data = radarStore.getChartRows(country, chartType);
+    const data = radarStore.getChartRows(country, chartType, platform);
     res.json({
       country,
       chartType,
+      platform,
       ...data,
     });
   });
 
-  // 1B. Six-Country Cross-Region Arbitrage Matrix
+  // 1B. Six-Country Cross-Region Arbitrage Matrix (iOS + Android)
   app.get('/api/charts/matrix', (req, res) => {
     const chartTypeParam = String(req.query.chartType || 'top_paid').toLowerCase();
+    const platformParam = String(req.query.platform || 'all').toLowerCase();
     const chartType = isChartType(chartTypeParam) ? chartTypeParam : 'top_paid';
-    const data = radarStore.getCrossCountryMatrix(chartType);
+    const platform: PlatformFilter =
+      platformParam === 'ios' || platformParam === 'android' ? platformParam : 'all';
+    const data = radarStore.getCrossCountryMatrix(chartType, platform);
     res.json({
       chartType,
+      platform,
       ...data,
     });
   });
@@ -82,7 +90,7 @@ async function startServer() {
       if (rankings.length > 0) {
         radarStore.upsertSyncedChart(countryParam, chartTypeParam, apps, rankings);
       }
-      const data = radarStore.getChartRows(countryParam, chartTypeParam);
+      const data = radarStore.getChartRows(countryParam, chartTypeParam, 'all');
       res.json({
         syncedCount: rankings.length,
         country: countryParam,
@@ -99,26 +107,29 @@ async function startServer() {
     }
   });
 
-  // 3. List all Published Teardowns
-  app.get('/api/teardowns', (_req, res) => {
-    const teardowns = radarStore.listTeardowns().map((item) => ({
-      id: item.id,
-      appId: item.appId,
-      slug: item.slug,
-      status: item.status,
-      title: item.title,
-      tldrSummary: item.tldrSummary,
-      payReasonTags: item.payReasonTags,
-      screenshots: item.screenshots,
-      readMinutes: estimateReadMinutes(item.markdownContent),
-      viewCount: item.viewCount,
-      voteWorthBuilding: item.voteWorthBuilding,
-      voteTooCrowded: item.voteTooCrowded,
-      voteBuildingNow: item.voteBuildingNow,
-      publishedAt: item.publishedAt,
-      app: item.app,
-    }));
-    res.json({ teardowns });
+  // 3. List all Published Teardowns (Paginated across 1,000 iOS + Android apps)
+  app.get('/api/teardowns', (req, res) => {
+    const platformParam = String(req.query.platform || 'all').toLowerCase();
+    const platform: PlatformFilter =
+      platformParam === 'ios' || platformParam === 'android' ? platformParam : 'all';
+    const genre = String(req.query.genre || 'all');
+    const q = String(req.query.q || '');
+    const onlyEasy = String(req.query.onlyEasy || '') === 'true';
+    const savedRaw = String(req.query.savedIds || '').trim();
+    const savedIds = savedRaw ? savedRaw.split(',').filter(Boolean) : undefined;
+    const page = Number(req.query.page || 1) || 1;
+    const limit = Number(req.query.limit || 24) || 24;
+
+    const result = radarStore.listTeardowns({
+      platform,
+      genre,
+      q,
+      onlyEasy,
+      savedIds,
+      page,
+      limit,
+    });
+    res.json(result);
   });
 
   // 4. Single Published Teardown Detail (server-enforced Auth Wall split!)
@@ -526,7 +537,7 @@ async function startServer() {
       /\/+$/,
       '',
     );
-    const teardowns = radarStore.listTeardowns();
+    const { teardowns } = radarStore.listTeardowns({ page: 1, limit: 100 });
     const urls = [
       `${baseUrl}/`,
       `${baseUrl}/teardowns`,

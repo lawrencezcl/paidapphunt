@@ -3,6 +3,8 @@ import {
   ArrowRight,
   ArrowUpRight,
   Bookmark,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Compass,
   Eye,
@@ -15,7 +17,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type TeardownSummary } from '../lib/api';
+import { api, type CatalogTotals, type TeardownSummary } from '../lib/api';
 import { COPY, type Locale } from '../lib/i18n';
 import {
   ALLOWED_COUNTRIES,
@@ -32,12 +34,14 @@ import type {
   ChartRow,
   CountryCode,
   CrossCountryMatrixRow,
+  PlatformFilter,
   RadarFilters,
 } from '../types/radar';
 import { AppIcon } from './AppIcon';
 import { AppInspectorDrawer, type InspectorAppContext } from './AppInspectorDrawer';
 
 type RadarViewMode = 'leaderboard' | 'matrix';
+const PAGE_SIZE = 30;
 
 interface RadarViewProps {
   locale: Locale;
@@ -69,6 +73,7 @@ export function RadarView({
   const [filters, setFilters] = useState<RadarFilters>({
     country: 'us',
     chartType: 'top_paid',
+    platform: 'all',
     localOnly: false,
     maxDifficulty: null,
     monetization: 'all',
@@ -80,6 +85,7 @@ export function RadarView({
     sortBy: 'rank',
   });
 
+  const [page, setPage] = useState<number>(1);
   const [rows, setRows] = useState<ChartRow[]>([]);
   const [matrixRows, setMatrixRows] = useState<CrossCountryMatrixRow[]>([]);
   const [matrixLoading, setMatrixLoading] = useState<boolean>(false);
@@ -90,12 +96,22 @@ export function RadarView({
   );
   const [activePreset, setActivePreset] = useState<RadarPresetId | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
-  const [totalTeardowns, setTotalTeardowns] = useState<number>(8);
+  const [totalTeardowns, setTotalTeardowns] = useState<number>(1000);
+  const [catalogTotals, setCatalogTotals] = useState<CatalogTotals>({
+    all: 1000,
+    ios: 500,
+    android: 500,
+  });
   const [loading, setLoading] = useState<boolean>(true);
   const [syncing, setSyncing] = useState<boolean>(false);
   const [notice, setNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(
     null,
   );
+
+  // Reset pagination whenever filters or display mode change
+  useEffect(() => {
+    setPage(1);
+  }, [filters, viewMode]);
 
   // Global "/" shortcut to focus search (Mobbin / Linear / Appfigures ergonomics)
   useEffect(() => {
@@ -143,12 +159,13 @@ export function RadarView({
     setLoading(true);
     setNotice(null);
     api
-      .getCharts(filters.country, filters.chartType)
+      .getCharts(filters.country, filters.chartType, filters.platform ?? 'all')
       .then((res) => {
         if (!active) return;
         setRows(res.rows);
         setLastSyncedAt(res.lastSyncedAt);
         setTotalTeardowns(res.totalTeardowns);
+        if (res.catalogTotals) setCatalogTotals(res.catalogTotals);
       })
       .catch((err) => {
         if (!active) return;
@@ -163,20 +180,21 @@ export function RadarView({
     return () => {
       active = false;
     };
-  }, [filters.country, filters.chartType]);
+  }, [filters.country, filters.chartType, filters.platform]);
 
-  // Load 6-country arbitrage matrix whenever Matrix view is active or chartType changes
+  // Load 6-country arbitrage matrix whenever Matrix view is active or chartType/platform changes
   useEffect(() => {
     if (viewMode !== 'matrix') return;
     let active = true;
     setMatrixLoading(true);
     api
-      .getCrossCountryMatrix(filters.chartType)
+      .getCrossCountryMatrix(filters.chartType, filters.platform ?? 'all')
       .then((res) => {
         if (!active) return;
         setMatrixRows(res.rows);
         setLastSyncedAt(res.lastSyncedAt);
         setTotalTeardowns(res.totalTeardowns);
+        if (res.catalogTotals) setCatalogTotals(res.catalogTotals);
       })
       .catch((err) => {
         if (!active) return;
@@ -191,7 +209,7 @@ export function RadarView({
     return () => {
       active = false;
     };
-  }, [viewMode, filters.chartType]);
+  }, [viewMode, filters.chartType, filters.platform]);
 
   const availableGenres = useMemo(() => {
     const sourceApps =
@@ -209,7 +227,9 @@ export function RadarView({
   const filteredMatrixRows = useMemo(() => {
     const query = filters.searchQuery.trim().toLowerCase();
     const genreFilter = (filters.genre ?? 'all').trim();
+    const platformFilter = filters.platform ?? 'all';
     return matrixRows.filter((item) => {
+      if (platformFilter !== 'all' && item.app.platform !== platformFilter) return false;
       if (filters.localOnly && item.app.backendDependency !== 'local_only') return false;
       if (
         filters.maxDifficulty !== null &&
@@ -244,6 +264,20 @@ export function RadarView({
     });
   }, [matrixRows, filters, savedIds]);
 
+  const activeTotalCount =
+    viewMode === 'leaderboard' ? filteredRows.length : filteredMatrixRows.length;
+  const totalPages = Math.max(1, Math.ceil(activeTotalCount / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * PAGE_SIZE;
+  const pagedRows = useMemo(
+    () => filteredRows.slice(pageStart, pageStart + PAGE_SIZE),
+    [filteredRows, pageStart],
+  );
+  const pagedMatrixRows = useMemo(
+    () => filteredMatrixRows.slice(pageStart, pageStart + PAGE_SIZE),
+    [filteredMatrixRows, pageStart],
+  );
+
   const metrics = useMemo(() => {
     const localCount = rows.filter(
       (r) => r.app.backendDependency === 'local_only',
@@ -259,11 +293,20 @@ export function RadarView({
     setNotice(null);
     try {
       const res = await api.syncCharts(filters.country, filters.chartType);
-      setRows(res.rows);
-      setLastSyncedAt(res.lastSyncedAt);
-      setTotalTeardowns(res.totalTeardowns);
+      const refreshed = await api.getCharts(
+        filters.country,
+        filters.chartType,
+        filters.platform ?? 'all',
+      );
+      setRows(refreshed.rows);
+      setLastSyncedAt(refreshed.lastSyncedAt);
+      setTotalTeardowns(refreshed.totalTeardowns);
+      if (refreshed.catalogTotals) setCatalogTotals(refreshed.catalogTotals);
       if (viewMode === 'matrix') {
-        const matrixRes = await api.getCrossCountryMatrix(filters.chartType);
+        const matrixRes = await api.getCrossCountryMatrix(
+          filters.chartType,
+          filters.platform ?? 'all',
+        );
         setMatrixRows(matrixRes.rows);
       }
       setNotice({
@@ -284,6 +327,7 @@ export function RadarView({
     setActivePreset(null);
     setFilters((prev) => ({
       ...prev,
+      platform: 'all',
       localOnly: false,
       maxDifficulty: null,
       monetization: 'all',
@@ -306,6 +350,7 @@ export function RadarView({
   };
 
   const hasActiveFilters =
+    (filters.platform ?? 'all') !== 'all' ||
     filters.localOnly ||
     filters.maxDifficulty !== null ||
     filters.monetization !== 'all' ||
@@ -321,7 +366,11 @@ export function RadarView({
       <section className="flex flex-col gap-6 border-b border-slate-200 pb-8 lg:flex-row lg:items-end lg:justify-between dark:border-slate-800">
         <div className="max-w-3xl space-y-3">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            paidapphunt.icu · 6 iOS Storefronts · Snapshot{' '}
+            paidapphunt.icu · iOS &amp; Android (AOS) ·{' '}
+            <span className="font-mono tabular-nums">
+              {catalogTotals.ios} iOS + {catalogTotals.android} AOS
+            </span>{' '}
+            · Snapshot{' '}
             <span className="font-mono tabular-nums">
               {lastSyncedAt ? lastSyncedAt.slice(0, 10) : '2026-12-08'}
             </span>
@@ -381,13 +430,13 @@ export function RadarView({
       >
         <div className="flex flex-col justify-between bg-white px-5 py-4 dark:bg-slate-900">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {COUNTRY_META[filters.country].shortEn} Tracked
+            Catalog Indexed
           </p>
           <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-slate-950 dark:text-white">
-            {rows.length}
+            {catalogTotals.all.toLocaleString()}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Non-game iOS apps
+          <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+            {catalogTotals.ios} iOS · {catalogTotals.android} AOS
           </p>
         </div>
 
@@ -411,19 +460,19 @@ export function RadarView({
             {metrics.easyCount}
           </p>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            2–4 week MVP window
+            In current view ({rows.length})
           </p>
         </div>
 
         <div className="flex flex-col justify-between bg-white px-5 py-4 dark:bg-slate-900">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Published Teardowns
+            Full Teardowns
           </p>
           <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-slate-950 dark:text-white">
-            {totalTeardowns}
+            {totalTeardowns.toLocaleString()}
           </p>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            {metrics.arbitrageCount} cross-region gaps
+            100% covered · {metrics.arbitrageCount} gaps
           </p>
         </div>
       </section>
@@ -610,44 +659,90 @@ export function RadarView({
           </div>
         </div>
 
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          {/* 6-Country Segmented Selector (highlighted in Leaderboard, informational hint in Matrix) */}
-          {viewMode === 'leaderboard' ? (
+        {/* Platform Switcher + 6-Country Selector + Chart Type */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Platform Switcher: All (1,000) | iOS (500) | Android (500) */}
             <div
               role="group"
-              aria-label="Select App Store country"
-              className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-900"
+              aria-label="Filter by mobile platform"
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-900"
             >
-              {ALLOWED_COUNTRIES.map((code) => {
-                const active = filters.country === code;
-                const meta = COUNTRY_META[code];
+              {(
+                [
+                  {
+                    id: 'all' as PlatformFilter,
+                    label: `${t.platformAll} (${catalogTotals.all.toLocaleString()})`,
+                  },
+                  {
+                    id: 'ios' as PlatformFilter,
+                    label: `${t.platformIos} (${catalogTotals.ios})`,
+                  },
+                  {
+                    id: 'android' as PlatformFilter,
+                    label: `${t.platformAndroid} (${catalogTotals.android})`,
+                  },
+                ] as const
+              ).map((p) => {
+                const active = (filters.platform ?? 'all') === p.id;
                 return (
                   <button
-                    key={code}
+                    key={p.id}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => setFilters((prev) => ({ ...prev, country: code }))}
+                    onClick={() =>
+                      setFilters((prev) => ({ ...prev, platform: p.id }))
+                    }
                     className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-white text-slate-950 shadow-xs dark:bg-slate-800 dark:text-white'
                         : 'text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white'
                     }`}
                   >
-                    {meta.code} · {locale === 'zh' ? meta.nameZh : meta.shortEn}
+                    {p.label}
                   </button>
                 );
               })}
             </div>
-          ) : (
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-bold text-slate-950 dark:text-white">
-                {t.matrixTitle}
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {t.matrixSubtitle}
-              </p>
-            </div>
-          )}
+
+            {/* 6-Country Segmented Selector (highlighted in Leaderboard, informational hint in Matrix) */}
+            {viewMode === 'leaderboard' ? (
+              <div
+                role="group"
+                aria-label="Select storefront country"
+                className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-900"
+              >
+                {ALLOWED_COUNTRIES.map((code) => {
+                  const active = filters.country === code;
+                  const meta = COUNTRY_META[code];
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setFilters((prev) => ({ ...prev, country: code }))}
+                      className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-white text-slate-950 shadow-xs dark:bg-slate-800 dark:text-white'
+                          : 'text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white'
+                      }`}
+                    >
+                      {meta.code} · {locale === 'zh' ? meta.nameZh : meta.shortEn}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="space-y-0.5">
+                <h2 className="text-sm font-bold text-slate-950 dark:text-white">
+                  {t.matrixTitle}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {t.matrixSubtitle}
+                </p>
+              </div>
+            )}
+          </div>
 
           {/* Chart Type Switcher */}
           <div
@@ -962,7 +1057,7 @@ export function RadarView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {filteredRows.map((row) => {
+                  {pagedRows.map((row) => {
                     const delta = formatRankDelta(row.rankDelta);
                     const saved = savedIds.has(row.app.id);
                     const estRevenue = estimateMonthlyRevenueRange({
@@ -1079,7 +1174,10 @@ export function RadarView({
                                 )}
                               </div>
                               <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                                {row.app.developer} · {row.app.primaryGenre} · ID{' '}
+                                <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                                  {row.app.platform === 'android' ? 'AOS' : 'iOS'}
+                                </span>{' '}
+                                · {row.app.developer} · {row.app.primaryGenre} · ID{' '}
                                 <span className="font-mono">{row.app.storeId}</span>
                               </p>
                               {row.arbitrageSignal && (
@@ -1196,6 +1294,40 @@ export function RadarView({
                   })}
                 </tbody>
               </table>
+
+              {/* Pagination Footer */}
+              {filteredRows.length > PAGE_SIZE && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-5 py-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+                  <p className="font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                    Showing {pageStart + 1}–
+                    {Math.min(pageStart + PAGE_SIZE, filteredRows.length)} of{' '}
+                    {filteredRows.length.toLocaleString()} apps
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      {t.prevPage}
+                    </button>
+                    <span className="font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+                      {safePage} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      {t.nextPage}
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -1249,7 +1381,7 @@ export function RadarView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {filteredMatrixRows.map((item) => {
+                  {pagedMatrixRows.map((item) => {
                     const saved = savedIds.has(item.app.id);
                     const openDrawer = () =>
                       setInspectedItem({
@@ -1293,7 +1425,10 @@ export function RadarView({
                                 {item.app.name}
                               </button>
                               <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                                {item.app.primaryGenre} · {item.coveredMarketsCount}/6 markets
+                                <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                                  {item.app.platform === 'android' ? 'AOS' : 'iOS'}
+                                </span>{' '}
+                                · {item.app.primaryGenre} · {item.coveredMarketsCount}/6 markets
                               </p>
                               {item.arbitrageSignal && (
                                 <p className="mt-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400">
@@ -1406,6 +1541,40 @@ export function RadarView({
                   })}
                 </tbody>
               </table>
+
+              {/* Matrix Pagination Footer */}
+              {filteredMatrixRows.length > PAGE_SIZE && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-5 py-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+                  <p className="font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                    Showing {pageStart + 1}–
+                    {Math.min(pageStart + PAGE_SIZE, filteredMatrixRows.length)} of{' '}
+                    {filteredMatrixRows.length.toLocaleString()} apps
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      {t.prevPage}
+                    </button>
+                    <span className="font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+                      {safePage} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      {t.nextPage}
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>

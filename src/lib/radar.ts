@@ -53,14 +53,26 @@ export function isSafeHttpUrl(raw: string): boolean {
   }
 }
 
-export function slugifyAppName(name: string, storeId: string): string {
+export function slugifyAppName(
+  name: string,
+  storeId: string,
+  platform: 'ios' | 'android' = 'ios',
+): string {
   const cleanName = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 48);
-  const cleanId = storeId.replace(/[^0-9]/g, '');
-  return `${cleanName || 'ios-app'}-ios-${cleanId || 'teardown'}`;
+    .slice(0, 44);
+  const tag = platform === 'android' ? 'aos' : 'ios';
+  const cleanId =
+    platform === 'android'
+      ? storeId
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 48)
+      : storeId.replace(/[^0-9]/g, '');
+  return `${cleanName || `${tag}-app`}-${tag}-${cleanId || 'teardown'}`;
 }
 
 export function formatRankDelta(delta: number): {
@@ -137,6 +149,13 @@ export function filterChartRows(
   const filtered = rows.filter((row) => {
     if (row.country !== filters.country) return false;
     if (row.chartType !== filters.chartType) return false;
+    if (
+      filters.platform &&
+      filters.platform !== 'all' &&
+      row.app.platform !== filters.platform
+    ) {
+      return false;
+    }
     if (filters.localOnly && row.app.backendDependency !== 'local_only') {
       return false;
     }

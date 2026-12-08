@@ -306,6 +306,10 @@ export function TeardownDetailView({
               />
               <div className="min-w-0 space-y-1">
                 <p className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                    {app.platform === 'android' ? 'Android (AOS)' : 'iOS'}
+                  </span>
+                  <span>·</span>
                   <span>{app.developer}</span>
                   <span>·</span>
                   <span>{app.primaryGenre}</span>
@@ -341,9 +345,10 @@ export function TeardownDetailView({
             </div>
           </header>
 
-          {/* Official Apple App Store Screenshots Gallery + Lightbox */}
+          {/* Official Store Screenshots Gallery + Lightbox */}
           <ScreenshotGallery
             appName={app.name}
+            platform={app.platform}
             screenshots={teardown.screenshots ?? app.screenshots ?? []}
           />
 
@@ -386,7 +391,11 @@ export function TeardownDetailView({
                     {t.lockedDesc}
                   </p>
                   <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                    Included inside: {teardown.painPointCount} verified 1–2★ hijack opportunities · Local SQLite/SwiftData schema · {matchedTools.length} matched GitHub repositories
+                    Included inside: {teardown.painPointCount} verified 1–2★ hijack opportunities ·{' '}
+                    {app.platform === 'android'
+                      ? 'Local Room/SQLite schema'
+                      : 'Local SwiftData/SQLite schema'}{' '}
+                    · {matchedTools.length} matched GitHub repositories
                   </p>
                   <div className="pt-1">
                     <button
@@ -784,7 +793,9 @@ export function TeardownDetailView({
                 rel="noopener noreferrer"
                 className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               >
-                Inspect on Apple App Store
+                {app.platform === 'android'
+                  ? 'Inspect on Google Play Store'
+                  : 'Inspect on Apple App Store'}
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             )}
