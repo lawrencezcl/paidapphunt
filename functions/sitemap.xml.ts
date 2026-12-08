@@ -1,5 +1,6 @@
 import { FULL_CATALOG } from '../src/data/catalogLoader';
 import { SEED_TEARDOWNS } from '../src/data/seedCatalog';
+import { SEED_CASE_STUDIES } from '../src/data/seedCaseStudies';
 import { DEFAULT_SITE_URL } from '../src/lib/seo';
 
 function escapeXml(value: string): string {
@@ -20,8 +21,14 @@ export async function onRequest(): Promise<Response> {
     { loc: `${baseUrl}/`, priority: '1.0', changefreq: 'daily' },
     { loc: `${baseUrl}/insights`, priority: '0.95', changefreq: 'daily' },
     { loc: `${baseUrl}/teardowns`, priority: '0.9', changefreq: 'daily' },
+    { loc: `${baseUrl}/cases`, priority: '0.9', changefreq: 'hourly' },
     { loc: `${baseUrl}/arsenal`, priority: '0.8', changefreq: 'weekly' },
     { loc: `${baseUrl}/digest`, priority: '0.8', changefreq: 'weekly' },
+    ...SEED_CASE_STUDIES.map((c) => ({
+      loc: `${baseUrl}/cases/${encodeURIComponent(c.slug)}`,
+      priority: '0.85',
+      changefreq: 'weekly',
+    })),
     ...FULL_CATALOG.apps
       .filter((a) => Boolean(a.teardownSlug))
       .map((a) => ({

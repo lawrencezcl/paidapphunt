@@ -1,4 +1,4 @@
-import type { AppRecord, TeardownRecord } from '../types/radar';
+import type { AppRecord, IndieCaseStudy, TeardownRecord } from '../types/radar';
 
 export const SITE_NAME = 'PaidAppHunt';
 export const DEFAULT_SITE_URL = 'https://paidapphunt.icu';
@@ -141,6 +141,40 @@ export function buildStaticRouteSeo(
                 name: 'Teardowns',
                 item: canonicalUrl,
               },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  if (pathname === '/cases') {
+    const title = 'Indie Developer Success Case Studies – PaidAppHunt';
+    const description =
+      'Deep-dive case studies of profitable solo & indie app founders—monetization math, zero-CAC distribution playbooks, and tech stacks updated every 4 hours.';
+    return {
+      title,
+      description,
+      canonicalUrl,
+      ogType: 'website',
+      ogImage: defaultOgImage,
+      ogImageAlt: 'PaidAppHunt Indie Developer Success Case Studies',
+      robots: 'index, follow',
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'CollectionPage',
+            name: title,
+            url: canonicalUrl,
+            description,
+            isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: `${base}/` },
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Radar', item: `${base}/` },
+              { '@type': 'ListItem', position: 2, name: 'Indie Cases', item: canonicalUrl },
             ],
           },
         ],
@@ -399,6 +433,80 @@ export function buildTeardownSeo(
               name: app.name,
               item: canonicalUrl,
             },
+          ],
+        },
+      ],
+    },
+  };
+}
+
+export function buildCaseStudySeo(
+  item: Pick<
+    IndieCaseStudy,
+    | 'slug'
+    | 'title'
+    | 'subtitle'
+    | 'summary'
+    | 'founderName'
+    | 'productName'
+    | 'category'
+    | 'revenueLabel'
+    | 'publishedAt'
+    | 'techStack'
+  >,
+  origin?: string,
+): RouteSeoMetadata {
+  const base = normalizeSiteOrigin(origin);
+  const canonicalUrl = buildCanonicalUrl(`/cases/${item.slug}`, base);
+  const title = clampMetaTitle(`${item.productName} (${item.revenueLabel}) Case Study – PaidAppHunt`, 60);
+  const description = clampMetaDescription(
+    item.summary ||
+      item.subtitle ||
+      `How ${item.founderName} built ${item.productName} (${item.revenueLabel}): monetization math, growth playbook, and solo tech stack.`,
+    158,
+  );
+  const ogImage = `${base}${DEFAULT_OG_IMAGE_PATH}`;
+
+  return {
+    title,
+    description,
+    canonicalUrl,
+    ogType: 'article',
+    ogImage,
+    ogImageAlt: `${item.productName} indie developer case study on PaidAppHunt`,
+    robots: 'index, follow',
+    publishedTime: item.publishedAt,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'Article',
+          headline: item.title,
+          description,
+          url: canonicalUrl,
+          datePublished: item.publishedAt,
+          dateModified: item.publishedAt,
+          image: [ogImage],
+          keywords: [item.category, item.productName, ...item.techStack].join(', '),
+          author: {
+            '@type': 'Organization',
+            name: SITE_NAME,
+            url: `${base}/`,
+          },
+          publisher: {
+            '@type': 'Organization',
+            name: SITE_NAME,
+            url: `${base}/`,
+            logo: { '@type': 'ImageObject', url: `${base}/favicon.svg` },
+          },
+          mainEntityOfPage: { '@type': 'WebPage', '@id': canonicalUrl },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Radar', item: `${base}/` },
+            { '@type': 'ListItem', position: 2, name: 'Indie Cases', item: `${base}/cases` },
+            { '@type': 'ListItem', position: 3, name: item.productName, item: canonicalUrl },
           ],
         },
       ],

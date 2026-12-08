@@ -7,6 +7,10 @@ import type {
   AuditLogEntry,
   AuthUser,
   BackendDependency,
+  CasePipelineStatusResponse,
+  CaseStudyBatchRun,
+  CaseStudyMonetization,
+  CaseStudyPlatform,
   ChartRow,
   ChartType,
   CountryCode,
@@ -15,6 +19,7 @@ import type {
   GithubCategoryTag,
   GithubTool,
   GroundingSource,
+  IndieCaseStudy,
   MonetizationType,
   NewsletterPreference,
   PainPoint,
@@ -28,6 +33,44 @@ import type {
   TechStackBlueprint,
   VoteType,
 } from '../types/radar';
+
+export interface CaseStudiesListResponse {
+  cases: IndieCaseStudy[];
+  total: number;
+  page: number;
+  totalPages: number;
+  metrics: {
+    totalCases: number;
+    combinedMonthlyRevenueUsd: number;
+    soloFounderPct: number;
+    avgMonthlyRevenueUsd: number;
+    paidUpfrontOrLifetimePct: number;
+    categories: string[];
+  };
+}
+
+export interface CaseStudyPublishPayload {
+  productName: string;
+  founderName: string;
+  founderHandle?: string;
+  founderLocation?: string;
+  productUrl?: string;
+  platform?: CaseStudyPlatform;
+  category?: string;
+  revenueLabel?: string;
+  monetizationModel?: CaseStudyMonetization;
+  buildTimeLabel?: string;
+  teamSize?: string;
+  techStack?: string[];
+  title?: string;
+  subtitle?: string;
+  summary?: string;
+  markdownContent?: string;
+  rawNotes?: string;
+  keyTakeaways?: string[];
+  growthChannels?: string[];
+  polishWithThinking?: boolean;
+}
 
 export interface QuickSearchResult {
   appId: string;
@@ -563,6 +606,82 @@ export const api = {
         method: 'PATCH',
         body: JSON.stringify(patch),
       },
+      adminToken,
+    ),
+
+  // Indie Developer Success Case Studies & 4-Hour Thinking-API Writer Pipeline
+  listCaseStudies: (params?: {
+    category?: string;
+    platform?: CaseStudyPlatform | 'all';
+    monetization?: CaseStudyMonetization | 'all';
+    q?: string;
+    sortBy?: 'newest' | 'revenue' | 'views';
+    page?: number;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.category && params.category !== 'all') qs.set('category', params.category);
+    if (params?.platform && params.platform !== 'all') qs.set('platform', params.platform);
+    if (params?.monetization && params.monetization !== 'all') {
+      qs.set('monetization', params.monetization);
+    }
+    if (params?.q?.trim()) qs.set('q', params.q.trim());
+    if (params?.sortBy && params.sortBy !== 'newest') qs.set('sortBy', params.sortBy);
+    if (params?.page && params.page > 1) qs.set('page', String(params.page));
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<CaseStudiesListResponse>(`/api/cases${suffix}`);
+  },
+
+  getCaseStudy: (slug: string) =>
+    request<{ item: IndieCaseStudy; related: IndieCaseStudy[] }>(
+      `/api/cases/${encodeURIComponent(slug)}`,
+    ),
+
+  getCasePipelineStatus: () =>
+    request<CasePipelineStatusResponse>('/api/cases/pipeline/status'),
+
+  publishCaseStudy: (payload: CaseStudyPublishPayload) =>
+    request<{ item: IndieCaseStudy; polishedWithThinking: boolean }>('/api/cases', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  triggerCaseBatch: (options?: {
+    batchSize?: number;
+    topicHint?: string;
+    trigger?: 'manual_batch' | 'scheduled_4h' | 'cron';
+  }) =>
+    request<{
+      run: CaseStudyBatchRun;
+      published: IndieCaseStudy[];
+      status: CasePipelineStatusResponse;
+    }>('/api/cases/batch-generate', {
+      method: 'POST',
+      body: JSON.stringify({
+        batchSize: options?.batchSize ?? 10,
+        topicHint: options?.topicHint,
+        trigger: options?.trigger ?? 'manual_batch',
+      }),
+    }),
+
+  updateAdminCasePipeline: (
+    patch: { autoBatchEnabled: boolean },
+    adminToken: string,
+  ) =>
+    request<CasePipelineStatusResponse>(
+      '/api/admin/cases/pipeline',
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+      adminToken,
+    ),
+
+  deleteAdminCaseStudy: (id: string, adminToken: string) =>
+    request<{ ok: boolean }>(
+      `/api/admin/cases/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
       adminToken,
     ),
 };

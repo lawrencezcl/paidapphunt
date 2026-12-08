@@ -17,3 +17,12 @@ jobs:
             -d '{"trigger":"scheduled"}' \
             | head -c 800
           echo ""
+
+      - name: Trigger 4-hour 10-case Indie Developer Search & Thinking-API Writer batch
+        continue-on-error: true
+        run: |
+          curl -sS -X POST "https://paidapphunt.icu/api/cases/batch-generate" \
+            -H "Content-Type: application/json" \
+            -d '{"batchSize":10,"trigger":"cron"}' \
+            | head -c 800
+          echo ""

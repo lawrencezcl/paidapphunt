@@ -4,6 +4,8 @@ import { AdminStudioView } from './components/AdminStudioView';
 import { AnalyzeAppModal } from './components/AnalyzeAppModal';
 import { ArsenalView } from './components/ArsenalView';
 import { AuthModal } from './components/AuthModal';
+import { CaseStudiesView } from './components/CaseStudiesView';
+import { CaseStudyDetailView } from './components/CaseStudyDetailView';
 import { CommandPalette } from './components/CommandPalette';
 import { DigestView } from './components/DigestView';
 import { IntelligenceDashboardView } from './components/IntelligenceDashboardView';
@@ -20,30 +22,41 @@ import type { AuthUser, CountryCode, SiteSettings } from './types/radar';
 function parsePath(pathname: string): {
   route: ActiveRoute;
   teardownSlug: string | null;
+  caseSlug: string | null;
 } {
   if (pathname.startsWith('/teardown/')) {
     const slug = decodeURIComponent(pathname.slice('/teardown/'.length)).replace(
       /\/+$/,
       '',
     );
-    if (slug) return { route: 'teardowns', teardownSlug: slug };
+    if (slug) return { route: 'teardowns', teardownSlug: slug, caseSlug: null };
+  }
+  if (pathname.startsWith('/cases/')) {
+    const slug = decodeURIComponent(pathname.slice('/cases/'.length)).replace(
+      /\/+$/,
+      '',
+    );
+    if (slug) return { route: 'cases', teardownSlug: null, caseSlug: slug };
+  }
+  if (pathname === '/cases') {
+    return { route: 'cases', teardownSlug: null, caseSlug: null };
   }
   if (pathname === '/insights') {
-    return { route: 'insights', teardownSlug: null };
+    return { route: 'insights', teardownSlug: null, caseSlug: null };
   }
   if (pathname === '/teardowns') {
-    return { route: 'teardowns', teardownSlug: null };
+    return { route: 'teardowns', teardownSlug: null, caseSlug: null };
   }
   if (pathname === '/arsenal') {
-    return { route: 'arsenal', teardownSlug: null };
+    return { route: 'arsenal', teardownSlug: null, caseSlug: null };
   }
   if (pathname === '/digest') {
-    return { route: 'digest', teardownSlug: null };
+    return { route: 'digest', teardownSlug: null, caseSlug: null };
   }
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
-    return { route: 'admin', teardownSlug: null };
+    return { route: 'admin', teardownSlug: null, caseSlug: null };
   }
-  return { route: 'radar', teardownSlug: null };
+  return { route: 'radar', teardownSlug: null, caseSlug: null };
 }
 
 export default function App() {
@@ -70,7 +83,7 @@ export default function App() {
     country: CountryCode;
   }>({ open: false, storeId: '', country: 'us' });
 
-  const { route, teardownSlug } = parsePath(pathname);
+  const { route, teardownSlug, caseSlug } = parsePath(pathname);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -111,10 +124,14 @@ export default function App() {
       document.title = `${teardownSlug.split(/-(?:ios|aos)-/)[0]} Teardown – PaidAppHunt`;
       return;
     }
+    if (caseSlug) {
+      document.title = `${caseSlug} Case Study – PaidAppHunt`;
+      return;
+    }
     const origin =
       typeof window !== 'undefined' ? window.location.origin : undefined;
     applyDocumentSeo(buildStaticRouteSeo(pathname, origin));
-  }, [pathname, teardownSlug]);
+  }, [pathname, teardownSlug, caseSlug]);
 
   const navigate = useCallback((nextPath: string) => {
     if (nextPath !== window.location.pathname) {
@@ -134,7 +151,8 @@ export default function App() {
 
   const isWideWorkspace =
     !teardownSlug &&
-    (route === 'radar' || route === 'insights' || route === 'admin');
+    !caseSlug &&
+    (route === 'radar' || route === 'insights' || route === 'cases' || route === 'admin');
   const showAnnouncement = Boolean(
     siteSettings?.announcementText?.trim() && !announcementDismissed && route !== 'admin',
   );
@@ -199,6 +217,18 @@ export default function App() {
             onRunLiveAudit={(storeId, country) =>
               setAnalyzeState({ open: true, storeId, country })
             }
+          />
+        ) : caseSlug ? (
+          <CaseStudyDetailView
+            slug={caseSlug}
+            locale={locale}
+            onBack={() => navigate('/cases')}
+            onOpenCase={(slug) => navigate(`/cases/${slug}`)}
+          />
+        ) : route === 'cases' ? (
+          <CaseStudiesView
+            locale={locale}
+            onOpenCase={(slug) => navigate(`/cases/${slug}`)}
           />
         ) : route === 'insights' ? (
           <IntelligenceDashboardView
@@ -295,6 +325,16 @@ export default function App() {
               className="hover:text-slate-900 dark:hover:text-white"
             >
               Teardowns
+            </a>
+            <a
+              href="/cases"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/cases');
+              }}
+              className="hover:text-slate-900 dark:hover:text-white"
+            >
+              Cases
             </a>
             <a
               href="/arsenal"

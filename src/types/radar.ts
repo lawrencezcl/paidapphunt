@@ -288,3 +288,87 @@ export interface ScannerStatusResponse {
   latestSignals: ScanSignalItem[];
 }
 
+export type CaseStudyPlatform = 'ios' | 'android' | 'cross_platform' | 'web_mobile';
+
+export type CaseStudyMonetization =
+  | 'paid_upfront'
+  | 'subscription'
+  | 'hybrid'
+  | 'lifetime';
+
+export type CaseStudyOrigin =
+  | 'scheduled_4h'
+  | 'manual_batch'
+  | 'api_upload'
+  | 'editorial';
+
+export interface IndieCaseStudy {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle: string;
+  founderName: string;
+  founderHandle: string;
+  founderLocation: string;
+  productName: string;
+  productUrl: string;
+  platform: CaseStudyPlatform;
+  category: string;
+  revenueLabel: string;
+  monthlyRevenueUsd: number;
+  monetizationModel: CaseStudyMonetization;
+  buildTimeLabel: string;
+  teamSize: string;
+  techStack: string[];
+  summary: string;
+  keyTakeaways: string[];
+  growthChannels: string[];
+  markdownContent: string;
+  thinkingSummary?: string;
+  groundingSources: GroundingSource[];
+  aiModel: string;
+  batchId?: string;
+  sourceOrigin: CaseStudyOrigin;
+  status: TeardownStatus;
+  readMinutes: number;
+  viewCount: number;
+  featured: boolean;
+  publishedAt: string;
+  createdAt: string;
+}
+
+export interface CaseStudyBatchRun {
+  id: string;
+  trigger: 'scheduled_4h' | 'manual_batch' | 'manual' | 'cron';
+  status: 'completed' | 'partial' | 'failed';
+  targetCount: number;
+  searchedCount: number;
+  polishedCount: number;
+  publishedCount: number;
+  aiModel: string;
+  searchTheme: string;
+  publishedSlugs: string[];
+  startedAt: string;
+  completedAt: string;
+  durationMs: number;
+  summary: string;
+  error?: string;
+}
+
+export interface CasePipelineStatusResponse {
+  intervalHours: number;
+  batchSize: number;
+  cronExpression: string;
+  utcSlots: string[];
+  autoBatchEnabled: boolean;
+  isRunning: boolean;
+  lastBatchAt: string;
+  nextBatchAt: string;
+  totalCasesPublished: number;
+  totalCompletedBatches: number;
+  aiModel: string;
+  latestBatch: CaseStudyBatchRun | null;
+  recentBatches: CaseStudyBatchRun[];
+}
+
+

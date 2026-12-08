@@ -30,6 +30,17 @@ import {
   enrichEditorialTeardown,
   synthesizeDetailedTeardown,
 } from '../../src/lib/teardownSynthesizer';
+import { SEED_CASE_STUDIES } from '../../src/data/seedCaseStudies';
+import {
+  CASE_BATCH_SIZE,
+  CASE_CATEGORIES,
+  computeCaseStudyMetrics,
+  deduplicateCaseCandidates,
+  filterCaseStudies,
+  normalizeCaseStudyInput,
+  parseRevenueUsd,
+  type RawCaseStudyInput,
+} from '../../src/lib/caseStudies';
 import type {
   AdminOverviewStats,
   AdminUserSummary,
@@ -37,12 +48,18 @@ import type {
   AuditLogEntry,
   AuthUser,
   BackendDependency,
+  CasePipelineStatusResponse,
+  CaseStudyBatchRun,
+  CaseStudyMonetization,
+  CaseStudyPlatform,
   ChartType,
   CountryCode,
   CrossCountryMatrixRow,
   DailyRanking,
   GithubCategoryTag,
   GithubTool,
+  GroundingSource,
+  IndieCaseStudy,
   MonetizationType,
   NewsletterPreference,
   PlatformFilter,
@@ -138,9 +155,172 @@ const state = {
       createdAt: `${SEED_SNAPSHOT_DATE}T02:05:00Z`,
     },
   ] as AuditLogEntry[],
+  caseStudies: structuredClone(SEED_CASE_STUDIES) as IndieCaseStudy[],
+  autoCaseBatchEnabled: true,
+  isCaseBatchRunning: false,
+  lastCaseBatchAt: `${SEED_SNAPSHOT_DATE}T04:00:00Z`,
+  caseBatchHistory: [
+    {
+      id: 'casebatch_edge_init',
+      trigger: 'scheduled_4h' as const,
+      status: 'completed' as const,
+      startedAt: `${SEED_SNAPSHOT_DATE}T03:58:10Z`,
+      completedAt: `${SEED_SNAPSHOT_DATE}T04:00:00Z`,
+      durationMs: 110_000,
+      targetCount: CASE_BATCH_SIZE,
+      searchedCount: 14,
+      polishedCount: 10,
+      publishedCount: 10,
+      searchTheme: 'Paid iOS & Android Solo Developer Success Baseline',
+      aiModel: 'gemini-4-hydrogen (Thinking HIGH)',
+      publishedSlugs: SEED_CASE_STUDIES.map((c) => c.slug),
+      summary: 'Published 10 verified indie developer case studies with unit economics, tech stacks, and growth playbooks.',
+    },
+  ] as CaseStudyBatchRun[],
 };
 
 let edgeScanPromise: Promise<ScanRunRecord> | null = null;
+let edgeCaseThemeIdx = 0;
+
+function getEdgeCasePipelineStatus(): CasePipelineStatusResponse {
+  return {
+    intervalHours: SCAN_INTERVAL_HOURS,
+    cronExpression: SCAN_CRON_EXPRESSION,
+    utcSlots: FOUR_HOUR_UTC_SLOTS,
+    batchSize: CASE_BATCH_SIZE,
+    autoBatchEnabled: state.autoCaseBatchEnabled,
+    isRunning: state.isCaseBatchRunning,
+    lastBatchAt: state.lastCaseBatchAt,
+    nextBatchAt: computeNextFourHourSlot(Date.now()),
+    totalCasesPublished: state.caseStudies.filter((c) => c.status === 'published').length,
+    totalCompletedBatches: state.caseBatchHistory.filter((b) => b.status !== 'failed').length,
+    aiModel: 'gemini-4-hydrogen (Thinking HIGH + Google Search)',
+    latestBatch: state.caseBatchHistory[0] ?? null,
+    recentBatches: state.caseBatchHistory.slice(0, 12),
+  };
+}
+
+function upsertEdgeCaseStudies(incoming: IndieCaseStudy[]): IndieCaseStudy[] {
+  const saved: IndieCaseStudy[] = [];
+  for (const item of incoming) {
+    const idx = state.caseStudies.findIndex(
+      (c) =>
+        c.slug.toLowerCase() === item.slug.toLowerCase() ||
+        c.productName.trim().toLowerCase() === item.productName.trim().toLowerCase(),
+    );
+    if (idx >= 0) {
+      const prev = state.caseStudies[idx];
+      const merged = { ...item, id: prev.id, slug: prev.slug, viewCount: Math.max(prev.viewCount, item.viewCount) };
+      state.caseStudies[idx] = merged;
+      saved.push(merged);
+    } else {
+      state.caseStudies.unshift(item);
+      saved.push(item);
+    }
+  }
+  return saved;
+}
+
+async function callEdgeGemini(
+  apiKey: string,
+  payload: Record<string, unknown>,
+): Promise<{ text: string; groundingSources: GroundingSource[] }> {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'aistudio-build',
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Gemini API HTTP ${res.status}: ${errText.slice(0, 180)}`);
+  }
+  const data = (await res.json()) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+      groundingMetadata?: {
+        groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+      };
+    }>;
+  };
+  const text = (data.candidates?.[0]?.content?.parts ?? [])
+    .map((p) => p.text ?? '')
+    .join('')
+    .trim();
+  const chunks = data.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+  const seen = new Set<string>();
+  const groundingSources: GroundingSource[] = [];
+  for (const c of chunks) {
+    const uri = c.web?.uri?.trim();
+    const title = c.web?.title?.trim();
+    if (uri && title && !seen.has(uri)) {
+      seen.add(uri);
+      groundingSources.push({ title, uri });
+    }
+  }
+  return { text, groundingSources: groundingSources.slice(0, 8) };
+}
+
+async function polishEdgeCaseWithThinking(
+  apiKey: string,
+  rawInput: RawCaseStudyInput & { rawNotes?: unknown },
+  opts?: { sourceOrigin?: IndieCaseStudy['sourceOrigin']; batchId?: string; groundingSources?: GroundingSource[] },
+): Promise<IndieCaseStudy> {
+  const productName = String(rawInput.productName ?? '').trim();
+  const founderName = String(rawInput.founderName ?? '').trim();
+  if (!productName || !founderName) {
+    throw new Error('productName and founderName are required for Thinking API polishing.');
+  }
+  const rawNotes = String(rawInput.rawNotes ?? rawInput.markdownContent ?? rawInput.summary ?? '').trim();
+  const prompt = `Polish and expand this indie developer success case study into a publication-grade 5-section Markdown article with unit economics table, growth playbook, tech stack, and thinkingSummary.
+Product: ${productName} | Founder: ${founderName} | Platform: ${String(rawInput.platform ?? 'ios')} | Revenue: ${String(rawInput.revenueLabel ?? '$10K/mo')}
+Notes: ${rawNotes || 'Analyze monetization math, zero-CAC distribution, technical moat, and solo founder lessons.'}
+Return ONLY valid JSON with keys: title, subtitle, summary, category, revenueLabel, monthlyRevenueUsd, buildTimeLabel, teamSize, techStack (string[]), keyTakeaways (string[]), growthChannels (string[]), markdownContent (700-1000 words, 5 ## headings), thinkingSummary.`;
+
+  const { text } = await callEdgeGemini(apiKey, {
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+    generationConfig: {
+      thinkingConfig: { thinkingLevel: 'HIGH' },
+      responseMimeType: 'application/json',
+    },
+  });
+  const parsed = JSON.parse(text) as Record<string, unknown>;
+  const revLabel = String(parsed.revenueLabel || rawInput.revenueLabel || '$10K/mo');
+  const revUsd =
+    typeof parsed.monthlyRevenueUsd === 'number' && parsed.monthlyRevenueUsd > 0
+      ? parsed.monthlyRevenueUsd
+      : parseRevenueUsd(revLabel, 10000);
+  const cat = String(parsed.category || rawInput.category || 'Productivity');
+  return normalizeCaseStudyInput(
+    {
+      ...rawInput,
+      title: parsed.title,
+      subtitle: parsed.subtitle,
+      summary: parsed.summary,
+      category: CASE_CATEGORIES.includes(cat as (typeof CASE_CATEGORIES)[number]) ? cat : 'Productivity',
+      revenueLabel: revLabel,
+      monthlyRevenueUsd: revUsd,
+      buildTimeLabel: parsed.buildTimeLabel || rawInput.buildTimeLabel,
+      teamSize: parsed.teamSize || rawInput.teamSize,
+      techStack: Array.isArray(parsed.techStack) ? parsed.techStack : rawInput.techStack,
+      keyTakeaways: parsed.keyTakeaways,
+      growthChannels: parsed.growthChannels,
+      markdownContent: parsed.markdownContent,
+      thinkingSummary: parsed.thinkingSummary,
+      groundingSources: opts?.groundingSources ?? rawInput.groundingSources,
+    },
+    {
+      sourceOrigin: opts?.sourceOrigin ?? 'api_upload',
+      aiModel: 'gemini-4-hydrogen (Thinking HIGH)',
+      batchId: opts?.batchId,
+    },
+  );
+}
 
 function getEdgeScannerStatus(): ScannerStatusResponse {
   return {
@@ -1376,6 +1556,23 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       return jsonResponse(getEdgeScannerStatus());
     }
 
+    if (method === 'PATCH' && path === '/api/admin/cases/pipeline') {
+      const body = (await request.json().catch(() => ({}))) as { autoBatchEnabled?: boolean };
+      if (typeof body.autoBatchEnabled === 'boolean') {
+        state.autoCaseBatchEnabled = body.autoBatchEnabled;
+      }
+      return jsonResponse(getEdgeCasePipelineStatus());
+    }
+
+    const adminCaseDeleteMatch = path.match(/^\/api\/admin\/cases\/([^/]+)$/);
+    if (method === 'DELETE' && adminCaseDeleteMatch) {
+      const id = decodeURIComponent(adminCaseDeleteMatch[1]);
+      const idx = state.caseStudies.findIndex((c) => c.id === id);
+      if (idx < 0) return jsonResponse({ error: 'Case study not found.' }, 404);
+      state.caseStudies.splice(idx, 1);
+      return jsonResponse({ ok: true });
+    }
+
     if (method === 'GET' && path === '/api/admin/overview') {
       const iosApps = state.apps.filter((a) => a.platform === 'ios').length;
       const androidApps = state.apps.filter((a) => a.platform === 'android').length;
@@ -2057,6 +2254,224 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       run,
       status: getEdgeScannerStatus(),
     });
+  }
+
+  // 13. Indie Developer Success Case Studies & 4-Hour Thinking-API Writer Pipeline
+  if (method === 'GET' && path === '/api/cases/pipeline/status') {
+    return jsonResponse(getEdgeCasePipelineStatus());
+  }
+
+  if (method === 'GET' && path === '/api/cases') {
+    const category = url.searchParams.get('category') || 'all';
+    const pParam = (url.searchParams.get('platform') || 'all').toLowerCase();
+    const platform: CaseStudyPlatform | 'all' =
+      pParam === 'ios' || pParam === 'android' || pParam === 'cross_platform' || pParam === 'web_mobile'
+        ? pParam
+        : 'all';
+    const mParam = (url.searchParams.get('monetization') || 'all').toLowerCase();
+    const monetization: CaseStudyMonetization | 'all' =
+      mParam === 'paid_upfront' || mParam === 'subscription' || mParam === 'hybrid' || mParam === 'lifetime'
+        ? mParam
+        : 'all';
+    const sortParam = (url.searchParams.get('sortBy') || 'newest').toLowerCase();
+    const sortBy = sortParam === 'revenue' || sortParam === 'views' ? sortParam : 'newest';
+    const q = url.searchParams.get('q') || '';
+    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 24) || 24));
+    const filtered = filterCaseStudies(state.caseStudies, {
+      category,
+      platform,
+      monetization,
+      q,
+      sortBy,
+    });
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const page = Math.min(totalPages, Math.max(1, Number(url.searchParams.get('page') || 1) || 1));
+    const start = (page - 1) * limit;
+    return jsonResponse({
+      cases: filtered.slice(start, start + limit),
+      total,
+      page,
+      totalPages,
+      metrics: computeCaseStudyMetrics(state.caseStudies),
+    });
+  }
+
+  if (method === 'POST' && path === '/api/cases') {
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const polishWithThinking = Boolean(body.polishWithThinking);
+    try {
+      if (polishWithThinking) {
+        const apiKey = env.GEMINI_API_KEY?.trim();
+        if (!apiKey) {
+          return jsonResponse(
+            {
+              error:
+                'GEMINI_API_KEY is not configured in Cloudflare Pages secrets. Configure GEMINI_API_KEY to polish articles with the Thinking API, or submit structured markdownContent directly.',
+            },
+            503,
+          );
+        }
+        const polished = await polishEdgeCaseWithThinking(apiKey, body, {
+          sourceOrigin: 'api_upload',
+        });
+        const saved = upsertEdgeCaseStudies([polished]);
+        return jsonResponse({ item: saved[0] ?? polished, polishedWithThinking: true }, 201);
+      }
+      const normalized = normalizeCaseStudyInput(body, {
+        sourceOrigin: 'api_upload',
+        aiModel: String(body.aiModel || 'External API / Direct Upload'),
+      });
+      const saved = upsertEdgeCaseStudies([normalized]);
+      return jsonResponse({ item: saved[0] ?? normalized, polishedWithThinking: false }, 201);
+    } catch (err) {
+      return jsonResponse(
+        { error: err instanceof Error ? err.message : 'Unable to publish case study.' },
+        400,
+      );
+    }
+  }
+
+  if (method === 'POST' && path === '/api/cases/batch-generate') {
+    const apiKey = env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      return jsonResponse(
+        {
+          error:
+            'GEMINI_API_KEY is not configured in Cloudflare Pages secrets. Add GEMINI_API_KEY to run the 4-hour 10-case Google Search & Thinking-API writer batch.',
+          status: getEdgeCasePipelineStatus(),
+        },
+        503,
+      );
+    }
+    const body = (await request.json().catch(() => ({}))) as {
+      batchSize?: number;
+      topicHint?: string;
+      trigger?: string;
+    };
+    const targetCount = Math.min(10, Math.max(1, Number(body.batchSize ?? CASE_BATCH_SIZE) || CASE_BATCH_SIZE));
+    const trigger: CaseStudyBatchRun['trigger'] =
+      body.trigger === 'cron'
+        ? 'cron'
+        : body.trigger === 'scheduled_4h' || body.trigger === 'scheduled'
+          ? 'scheduled_4h'
+          : 'manual_batch';
+    const themes = [
+      'Paid iOS & macOS Solo Utility Apps',
+      'Local-First & On-Device AI Indie Apps',
+      'Android Paid Utilities & Power-User Tools',
+      'Bootstrapped Mobile Subscriptions & Hybrid Lifetime Apps',
+    ];
+    const theme = body.topicHint?.trim() || themes[edgeCaseThemeIdx++ % themes.length];
+    const startedMs = Date.now();
+    const startedAt = new Date(startedMs).toISOString();
+    const batchId = `casebatch_${crypto.randomUUID().slice(0, 10)}`;
+    state.isCaseBatchRunning = true;
+
+    try {
+      const existingProducts = state.caseStudies.map((c) => c.productName).join(', ');
+      const searchRes = await callEdgeGemini(apiKey, {
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Search the web and list ${targetCount + 2} real, documented successful solo/indie developer app case studies on the topic: ${theme}. Exclude: ${existingProducts}. Include founder name, handle, product name, URL, platform, category, reported revenue, monetization model, tech stack, and detailed factual brief.`,
+              },
+            ],
+          },
+        ],
+        tools: [{ google_search: {} }],
+      });
+
+      const extractRes = await callEdgeGemini(apiKey, {
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Convert these research notes into JSON {"candidates":[{"founderName","founderHandle","founderLocation","productName","productUrl","platform","category","revenueLabel","monetizationModel","buildTimeLabel","teamSize","techStack","rawBrief"}]}:\n\n${searchRes.text}`,
+              },
+            ],
+          },
+        ],
+        generationConfig: { responseMimeType: 'application/json' },
+      });
+
+      const parsed = JSON.parse(extractRes.text) as {
+        candidates?: Array<RawCaseStudyInput & { productName: string; founderName: string; rawBrief?: string }>;
+      };
+      const candidates = Array.isArray(parsed.candidates) ? parsed.candidates : [];
+      const unique = deduplicateCaseCandidates(state.caseStudies, candidates).slice(0, targetCount);
+
+      const polished: IndieCaseStudy[] = [];
+      for (let i = 0; i < unique.length; i += 2) {
+        const chunk = unique.slice(i, i + 2);
+        const settled = await Promise.allSettled(
+          chunk.map((c) =>
+            polishEdgeCaseWithThinking(
+              apiKey,
+              { ...c, rawNotes: c.rawBrief },
+              {
+                sourceOrigin: trigger === 'manual_batch' ? 'manual_batch' : 'scheduled_4h',
+                batchId,
+                groundingSources: searchRes.groundingSources,
+              },
+            ),
+          ),
+        );
+        for (const s of settled) {
+          if (s.status === 'fulfilled') polished.push(s.value);
+        }
+      }
+
+      if (polished.length === 0) {
+        throw new Error('Thinking API produced 0 valid case study articles.');
+      }
+      const saved = upsertEdgeCaseStudies(polished);
+      const completedAt = new Date().toISOString();
+      const run: CaseStudyBatchRun = {
+        id: batchId,
+        trigger,
+        status: saved.length >= targetCount ? 'completed' : 'partial',
+        startedAt,
+        completedAt,
+        durationMs: Math.max(1, Date.now() - startedMs),
+        targetCount,
+        searchedCount: candidates.length,
+        polishedCount: polished.length,
+        publishedCount: saved.length,
+        searchTheme: theme,
+        aiModel: 'gemini-4-hydrogen (Thinking HIGH)',
+        publishedSlugs: saved.map((c) => c.slug),
+        summary: `Searched ${candidates.length} samples · Thinking-API polished & uploaded ${saved.length}/${targetCount} cases (${theme}).`,
+      };
+      state.lastCaseBatchAt = completedAt;
+      state.caseBatchHistory.unshift(run);
+      return jsonResponse({ run, published: saved, status: getEdgeCasePipelineStatus() }, 201);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Case study batch failed.';
+      return jsonResponse({ error: msg, status: getEdgeCasePipelineStatus() }, 502);
+    } finally {
+      state.isCaseBatchRunning = false;
+    }
+  }
+
+  const caseSlugMatch = path.match(/^\/api\/cases\/([^/]+)$/);
+  if (method === 'GET' && caseSlugMatch) {
+    const slug = decodeURIComponent(caseSlugMatch[1]);
+    const item = state.caseStudies.find((c) => c.slug === slug && c.status === 'published');
+    if (!item) return jsonResponse({ error: 'Indie developer case study not found.' }, 404);
+    item.viewCount += 1;
+    const related = state.caseStudies
+      .filter((c) => c.slug !== item.slug && c.status === 'published')
+      .sort(
+        (a, b) =>
+          Number(b.category === item.category) - Number(a.category === item.category) ||
+          b.monthlyRevenueUsd - a.monthlyRevenueUsd,
+      )
+      .slice(0, 3);
+    return jsonResponse({ item, related });
   }
 
   return jsonResponse({ error: 'API route not found.' }, 404);

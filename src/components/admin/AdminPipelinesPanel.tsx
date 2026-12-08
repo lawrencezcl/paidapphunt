@@ -5,6 +5,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Sparkles,
   Trash2,
   Wrench,
 } from 'lucide-react';
@@ -13,6 +14,7 @@ import { api } from '../../lib/api';
 import { ALLOWED_COUNTRIES, COUNTRY_META } from '../../lib/radar';
 import { computeRemainingMs, formatCountdown } from '../../lib/scheduler';
 import type {
+  CasePipelineStatusResponse,
   CountryCode,
   GithubCategoryTag,
   GithubTool,
@@ -40,6 +42,9 @@ export function AdminPipelinesPanel({ adminToken }: AdminPipelinesPanelProps) {
   const [scannerStatus, setScannerStatus] = useState<ScannerStatusResponse | null>(null);
   const [runningFullScan, setRunningFullScan] = useState(false);
   const [togglingAuto, setTogglingAuto] = useState(false);
+  const [casePipeline, setCasePipeline] = useState<CasePipelineStatusResponse | null>(null);
+  const [runningCaseBatch, setRunningCaseBatch] = useState(false);
+  const [togglingCaseAuto, setTogglingCaseAuto] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(
     null,
@@ -56,13 +61,15 @@ export function AdminPipelinesPanel({ adminToken }: AdminPipelinesPanelProps) {
 
   const loadTools = useCallback(async () => {
     try {
-      const [arsenalRes, scanRes] = await Promise.all([
+      const [arsenalRes, scanRes, casePipeRes] = await Promise.all([
         api.getArsenal(),
         api.getScannerStatus(),
+        api.getCasePipelineStatus(),
       ]);
       setTools(arsenalRes.tools);
       setLastGhSync(arsenalRes.lastSyncedAt);
       setScannerStatus(scanRes);
+      setCasePipeline(casePipeRes);
     } catch {
       // ignore
     }
@@ -112,6 +119,58 @@ export function AdminPipelinesPanel({ adminToken }: AdminPipelinesPanelProps) {
       });
     } finally {
       setRunningFullScan(false);
+    }
+  };
+
+  const handleToggleAutoCaseBatch = async () => {
+    if (!casePipeline) return;
+    setTogglingCaseAuto(true);
+    setNotice(null);
+    try {
+      const next = await api.updateAdminCasePipeline(
+        { autoBatchEnabled: !casePipeline.autoBatchEnabled },
+        adminToken,
+      );
+      setCasePipeline(next);
+      setNotice({
+        kind: 'success',
+        text: `Automated 4-hour 10-case Indie Writer pipeline ${next.autoBatchEnabled ? 'enabled' : 'paused'}.`,
+      });
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text:
+          err instanceof Error ? err.message : 'Unable to update Indie Case Writer schedule.',
+      });
+    } finally {
+      setTogglingCaseAuto(false);
+    }
+  };
+
+  const handleRunCaseBatch = async () => {
+    setRunningCaseBatch(true);
+    setNotice(null);
+    try {
+      const { run, status } = await api.triggerCaseBatch({
+        batchSize: 10,
+        trigger: 'manual_batch',
+      });
+      setCasePipeline(status);
+      setNotice({ kind: 'success', text: run.summary });
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : '10-case Indie Developer Search & Thinking-API batch failed.',
+      });
+      api
+        .getCasePipelineStatus()
+        .then(setCasePipeline)
+        .catch(() => {});
+    } finally {
+      setRunningCaseBatch(false);
     }
   };
 
@@ -359,6 +418,138 @@ export function AdminPipelinesPanel({ adminToken }: AdminPipelinesPanelProps) {
                         }
                       >
                         {run.status.toUpperCase()}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Automated 4-Hour Indie Case Studies Search + Thinking-API Writer Pipeline (10 Cases / 4h) */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                4-Hour Indie Case Studies AI Writer Pipeline (10 Cases / 4h)
+              </h2>
+              <span className="font-mono text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                {casePipeline?.cronExpression ?? '0 */4 * * *'}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Searches live web sources for 10 unique profitable solo-developer cases every 4 hours, polishes &amp; writes full 5-section articles with Gemini Thinking HIGH, and auto-uploads to /cases.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={togglingCaseAuto || !casePipeline}
+              onClick={handleToggleAutoCaseBatch}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                casePipeline?.autoBatchEnabled
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                  : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              Auto-Batch 4h: {casePipeline?.autoBatchEnabled ? 'ON' : 'PAUSED'}
+            </button>
+            <button
+              type="button"
+              disabled={runningCaseBatch || Boolean(casePipeline?.isRunning)}
+              onClick={handleRunCaseBatch}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {runningCaseBatch || casePipeline?.isRunning ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              {runningCaseBatch || casePipeline?.isRunning
+                ? 'Searching & Writing 10 Cases...'
+                : 'Run 10-Case Search & Write'}
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-lg border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+            <p className="text-[11px] font-medium text-slate-500">Next 10-Case Batch</p>
+            <p className="mt-1 font-mono text-base font-bold tabular-nums text-slate-950 dark:text-white">
+              {casePipeline?.autoBatchEnabled === false
+                ? 'PAUSED'
+                : casePipeline?.nextBatchAt
+                  ? formatCountdown(computeRemainingMs(casePipeline.nextBatchAt, nowMs))
+                  : '04:00:00'}
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+            <p className="text-[11px] font-medium text-slate-500">Published Cases Live</p>
+            <p className="mt-1 font-mono text-base font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+              {casePipeline?.totalCasesPublished ?? 0} cases
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+            <p className="text-[11px] font-medium text-slate-500">Completed Batches</p>
+            <p className="mt-1 font-mono text-base font-bold tabular-nums text-slate-950 dark:text-white">
+              {casePipeline?.totalCompletedBatches ?? 0}
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+            <p className="text-[11px] font-medium text-slate-500">AI Writer Engine</p>
+            <p className="mt-1 truncate font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
+              Thinking HIGH + Search
+            </p>
+          </div>
+        </div>
+
+        {casePipeline && casePipeline.recentBatches.length > 0 && (
+          <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200/80 dark:border-slate-800">
+            <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+                  <th className="px-3 py-2">Timestamp (UTC)</th>
+                  <th className="px-3 py-2">Trigger</th>
+                  <th className="px-3 py-2">Search Theme</th>
+                  <th className="px-3 py-2 text-right">Search / Polish / Pub</th>
+                  <th className="px-3 py-2 text-right">Duration</th>
+                  <th className="px-3 py-2 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {casePipeline.recentBatches.slice(0, 8).map((batch) => (
+                  <tr key={batch.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
+                    <td className="px-3 py-2 font-mono text-[11px] tabular-nums text-slate-700 dark:text-slate-300">
+                      {batch.completedAt.slice(0, 19).replace('T', ' ')}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-[11px] uppercase text-slate-600 dark:text-slate-400">
+                      {batch.trigger}
+                    </td>
+                    <td className="px-3 py-2 max-w-[220px] truncate text-slate-800 dark:text-slate-200">
+                      {batch.searchTheme}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-900 dark:text-white">
+                      {batch.searchedCount} → {batch.polishedCount} → {batch.publishedCount}/{batch.targetCount}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-500">
+                      {(batch.durationMs / 1000).toFixed(1)}s
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono text-[11px] font-semibold">
+                      <span
+                        className={
+                          batch.status === 'completed'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : batch.status === 'partial'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-rose-700 dark:text-rose-400'
+                        }
+                      >
+                        {batch.status.toUpperCase()}
                       </span>
                     </td>
                   </tr>

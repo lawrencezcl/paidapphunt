@@ -10,17 +10,31 @@ import {
   splitTeardownMarkdown,
 } from './src/lib/radar';
 import {
+  buildCaseStudySeo,
   buildStaticRouteSeo,
   buildTeardownSeo,
   DEFAULT_SITE_URL,
   injectSeoIntoHtml,
 } from './src/lib/seo';
-import type { CountryCode, PlatformFilter, VoteType } from './src/types/radar';
+import { CASE_BATCH_SIZE, normalizeCaseStudyInput } from './src/lib/caseStudies';
+import type {
+  CaseStudyMonetization,
+  CaseStudyPlatform,
+  CountryCode,
+  PlatformFilter,
+  VoteType,
+} from './src/types/radar';
 import {
   fetchAppleReviews,
   fetchLiveAppleChart,
   lookupAppleApp,
 } from './server/appleCollector';
+import {
+  getLiveCasePipelineStatus,
+  polishCaseStudyWithThinking,
+  runCaseStudySearchAndWriteBatch,
+  startCaseStudyFourHourScheduler,
+} from './server/caseStudyWriter';
 import { generateLiveAppTeardown } from './server/geminiTeardown';
 import { syncLiveGithubArsenal } from './server/githubCollector';
 import {
@@ -136,6 +150,126 @@ async function startServer() {
           err instanceof Error
             ? `Market intelligence scan failed: ${err.message}`
             : 'Unable to complete 6-market scan.',
+      });
+    }
+  });
+
+  // 1G. Indie Developer Success Case Studies & 4-Hour Search + Thinking-API Writer Pipeline
+  app.get('/api/cases/pipeline/status', (_req, res) => {
+    res.json(getLiveCasePipelineStatus());
+  });
+
+  app.get('/api/cases', (req, res) => {
+    const category = String(req.query.category || 'all');
+    const platformParam = String(req.query.platform || 'all').toLowerCase();
+    const platform: CaseStudyPlatform | 'all' =
+      platformParam === 'ios' ||
+      platformParam === 'android' ||
+      platformParam === 'cross_platform' ||
+      platformParam === 'web_mobile'
+        ? platformParam
+        : 'all';
+    const monParam = String(req.query.monetization || 'all').toLowerCase();
+    const monetization: CaseStudyMonetization | 'all' =
+      monParam === 'paid_upfront' ||
+      monParam === 'subscription' ||
+      monParam === 'hybrid' ||
+      monParam === 'lifetime'
+        ? monParam
+        : 'all';
+    const sortParam = String(req.query.sortBy || 'newest').toLowerCase();
+    const sortBy =
+      sortParam === 'revenue' || sortParam === 'views' ? sortParam : 'newest';
+    const q = String(req.query.q || '');
+    const page = Number(req.query.page || 1) || 1;
+    const limit = Number(req.query.limit || 24) || 24;
+
+    res.json(
+      radarStore.listCaseStudies({
+        category,
+        platform,
+        monetization,
+        q,
+        sortBy,
+        page,
+        limit,
+      }),
+    );
+  });
+
+  app.get('/api/cases/:slug', (req, res) => {
+    const slug = String(req.params.slug || '').trim();
+    const found = radarStore.getCaseStudyBySlug(slug);
+    if (!found) {
+      res.status(404).json({ error: 'Indie developer case study not found.' });
+      return;
+    }
+    res.json(found);
+  });
+
+  app.post('/api/cases', async (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const polishWithThinking = Boolean(body.polishWithThinking);
+
+    try {
+      const normalized = polishWithThinking
+        ? await polishCaseStudyWithThinking(body, { sourceOrigin: 'api_upload' })
+        : normalizeCaseStudyInput(body, {
+            sourceOrigin: 'api_upload',
+            aiModel: String(body.aiModel || 'External API / Direct Upload'),
+          });
+
+      const saved = radarStore.upsertCaseStudies([normalized], 'case-api-upload');
+      res.status(201).json({
+        item: saved.items[0] ?? normalized,
+        polishedWithThinking: polishWithThinking,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to publish case study.';
+      const status = msg.includes('GEMINI_API_KEY') ? 503 : 400;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  app.post('/api/cases/batch-generate', async (req, res) => {
+    const cronHeader = String(req.headers['x-cron-secret'] || '').trim();
+    const envCron = process.env.CRON_SECRET?.trim();
+    const isCron = Boolean(envCron && cronHeader && cronHeader === envCron);
+    const reqTrigger = String(req.body?.trigger || '').toLowerCase();
+    const trigger = isCron
+      ? 'cron'
+      : reqTrigger === 'scheduled_4h' || reqTrigger === 'scheduled'
+        ? 'scheduled_4h'
+        : reqTrigger === 'cron'
+          ? 'cron'
+          : 'manual_batch';
+    const batchSize = Math.min(
+      10,
+      Math.max(1, Number(req.body?.batchSize ?? CASE_BATCH_SIZE) || CASE_BATCH_SIZE),
+    );
+    const topicHint =
+      typeof req.body?.topicHint === 'string' ? req.body.topicHint.trim() : undefined;
+
+    try {
+      const { run, published } = await runCaseStudySearchAndWriteBatch({
+        trigger,
+        batchSize,
+        topicHint,
+      });
+      res.status(201).json({
+        run,
+        published,
+        status: getLiveCasePipelineStatus(),
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Failed to run 10-case AI search & writing batch.';
+      const status = msg.includes('GEMINI_API_KEY') ? 503 : 502;
+      res.status(status).json({
+        error: msg,
+        status: getLiveCasePipelineStatus(),
       });
     }
   });
@@ -581,6 +715,24 @@ async function startServer() {
     res.json(getLiveScannerStatus());
   });
 
+  app.patch('/api/admin/cases/pipeline', requireAdmin, (req, res) => {
+    if (typeof req.body?.autoBatchEnabled === 'boolean') {
+      radarStore.updateCasePipelineConfig({
+        autoBatchEnabled: req.body.autoBatchEnabled,
+      });
+    }
+    res.json(getLiveCasePipelineStatus());
+  });
+
+  app.delete('/api/admin/cases/:id', requireAdmin, (req, res) => {
+    const ok = radarStore.deleteCaseStudyByAdmin(String(req.params.id || '').trim());
+    if (!ok) {
+      res.status(404).json({ error: 'Case study not found.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
   app.patch('/api/admin/settings', requireAdmin, (req, res) => {
     try {
       const settings = radarStore.updateSiteSettings({
@@ -764,12 +916,19 @@ async function startServer() {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&apos;');
 
+    const { cases } = radarStore.listCaseStudies({ page: 1, limit: 500 });
     const entries = [
       { loc: `${baseUrl}/`, priority: '1.0', changefreq: 'daily' },
       { loc: `${baseUrl}/insights`, priority: '0.95', changefreq: 'daily' },
       { loc: `${baseUrl}/teardowns`, priority: '0.9', changefreq: 'daily' },
+      { loc: `${baseUrl}/cases`, priority: '0.9', changefreq: 'hourly' },
       { loc: `${baseUrl}/arsenal`, priority: '0.8', changefreq: 'weekly' },
       { loc: `${baseUrl}/digest`, priority: '0.8', changefreq: 'weekly' },
+      ...cases.map((c) => ({
+        loc: `${baseUrl}/cases/${encodeURIComponent(c.slug)}`,
+        priority: '0.85',
+        changefreq: 'weekly',
+      })),
       ...teardowns.map((t) => ({
         loc: `${baseUrl}/teardown/${encodeURIComponent(t.slug)}`,
         priority: t.isEditorialPick ? '0.85' : '0.7',
@@ -832,6 +991,14 @@ ${entries
           res.type('text/html').send(injectSeoIntoHtml(templateHtml, seo));
           return;
         }
+      } else if (pathname.startsWith('/cases/')) {
+        const slug = decodeURIComponent(pathname.slice('/cases/'.length)).replace(/\/+$/, '');
+        const foundCase = radarStore.getCaseStudyBySlug(slug);
+        if (foundCase) {
+          const seo = buildCaseStudySeo(foundCase.item, siteOrigin);
+          res.type('text/html').send(injectSeoIntoHtml(templateHtml, seo));
+          return;
+        }
       }
       const seo = buildStaticRouteSeo(pathname, siteOrigin);
       if (pathname === '/admin' || pathname.startsWith('/admin/')) {
@@ -844,6 +1011,7 @@ ${entries
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`PaidAppHunt server listening on http://localhost:${PORT}`);
     startFourHourScheduler();
+    startCaseStudyFourHourScheduler();
   });
 }
 

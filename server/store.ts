@@ -30,6 +30,12 @@ import {
   SCAN_CRON_EXPRESSION,
   SCAN_INTERVAL_HOURS,
 } from '../src/lib/scheduler';
+import { SEED_CASE_STUDIES } from '../src/data/seedCaseStudies';
+import {
+  CASE_BATCH_SIZE,
+  computeCaseStudyMetrics,
+  filterCaseStudies,
+} from '../src/lib/caseStudies';
 import type {
   AdminAuthStatus,
   AdminOverviewStats,
@@ -38,6 +44,10 @@ import type {
   AuditLogEntry,
   AuthUser,
   BackendDependency,
+  CasePipelineStatusResponse,
+  CaseStudyBatchRun,
+  CaseStudyMonetization,
+  CaseStudyPlatform,
   ChartRow,
   ChartType,
   CountryCode,
@@ -45,6 +55,7 @@ import type {
   DailyRanking,
   GithubCategoryTag,
   GithubTool,
+  IndieCaseStudy,
   MonetizationType,
   NewsletterPreference,
   PlatformFilter,
@@ -96,6 +107,10 @@ interface PersistentState {
   lastScanAt: string;
   scanHistory: ScanRunRecord[];
   latestScanSignals: ScanSignalItem[];
+  caseStudies: IndieCaseStudy[];
+  autoCaseBatchEnabled: boolean;
+  lastCaseBatchAt: string;
+  caseBatchHistory: CaseStudyBatchRun[];
 }
 
 const DEFAULT_SITE_SETTINGS: SiteSettings = {
@@ -183,6 +198,27 @@ function createInitialState(): PersistentState {
       `${SEED_SNAPSHOT_DATE}T04:00:00Z`,
       14,
     ),
+    caseStudies: structuredClone(SEED_CASE_STUDIES),
+    autoCaseBatchEnabled: true,
+    lastCaseBatchAt: `${SEED_SNAPSHOT_DATE}T04:00:00Z`,
+    caseBatchHistory: [
+      {
+        id: 'casebatch_init_1',
+        trigger: 'scheduled_4h',
+        status: 'completed',
+        startedAt: `${SEED_SNAPSHOT_DATE}T03:58:10Z`,
+        completedAt: `${SEED_SNAPSHOT_DATE}T04:00:00Z`,
+        durationMs: 110_000,
+        targetCount: CASE_BATCH_SIZE,
+        searchedCount: 14,
+        polishedCount: 10,
+        publishedCount: 10,
+        searchTheme: 'Paid iOS & Android Solo Developer Success Baseline',
+        aiModel: 'gemini-4-hydrogen (Thinking HIGH)',
+        publishedSlugs: SEED_CASE_STUDIES.map((c) => c.slug),
+        summary: 'Published 10 verified indie developer case studies with unit economics, tech stacks, and growth playbooks.',
+      },
+    ],
   };
 }
 
@@ -309,6 +345,25 @@ class RadarStore {
                 parsed.lastScanAt || defaults.lastScanAt,
                 14,
               ),
+          caseStudies: (() => {
+            const loaded = parsed.caseStudies?.length ? [...parsed.caseStudies] : [];
+            const seenSlugs = new Set(loaded.map((c) => c.slug.toLowerCase()));
+            for (const seedCase of defaults.caseStudies) {
+              if (!seenSlugs.has(seedCase.slug.toLowerCase())) {
+                seenSlugs.add(seedCase.slug.toLowerCase());
+                loaded.push(seedCase);
+              }
+            }
+            return loaded;
+          })(),
+          autoCaseBatchEnabled:
+            typeof parsed.autoCaseBatchEnabled === 'boolean'
+              ? parsed.autoCaseBatchEnabled
+              : defaults.autoCaseBatchEnabled,
+          lastCaseBatchAt: parsed.lastCaseBatchAt || defaults.lastCaseBatchAt,
+          caseBatchHistory: parsed.caseBatchHistory?.length
+            ? parsed.caseBatchHistory
+            : defaults.caseBatchHistory,
         };
       }
     } catch {
@@ -1843,6 +1898,191 @@ class RadarStore {
       latestRun,
       recentRuns: this.state.scanHistory.slice(0, 12),
       latestSignals: this.state.latestScanSignals.slice(0, 14),
+    };
+  }
+
+  // --- Indie Developer Case Studies & 4-Hour Thinking-API Writer Pipeline ---
+  public getAllCaseStudiesSnapshot(): IndieCaseStudy[] {
+    return this.state.caseStudies.map((c) => ({ ...c }));
+  }
+
+  public listCaseStudies(options?: {
+    category?: string;
+    platform?: CaseStudyPlatform | 'all';
+    monetization?: CaseStudyMonetization | 'all';
+    q?: string;
+    sortBy?: 'newest' | 'revenue' | 'views';
+    page?: number;
+    limit?: number;
+  }): {
+    cases: IndieCaseStudy[];
+    total: number;
+    page: number;
+    totalPages: number;
+    metrics: ReturnType<typeof computeCaseStudyMetrics>;
+  } {
+    const filtered = filterCaseStudies(this.state.caseStudies, {
+      category: options?.category,
+      platform: options?.platform,
+      monetization: options?.monetization,
+      q: options?.q,
+      sortBy: options?.sortBy,
+    });
+    const limit = Math.min(100, Math.max(1, options?.limit ?? 24));
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const page = Math.min(totalPages, Math.max(1, options?.page ?? 1));
+    const start = (page - 1) * limit;
+
+    return {
+      cases: filtered.slice(start, start + limit),
+      total,
+      page,
+      totalPages,
+      metrics: computeCaseStudyMetrics(this.state.caseStudies),
+    };
+  }
+
+  public getCaseStudyBySlug(slug: string): {
+    item: IndieCaseStudy;
+    related: IndieCaseStudy[];
+  } | null {
+    const item = this.state.caseStudies.find(
+      (c) => c.slug === slug && c.status === 'published',
+    );
+    if (!item) return null;
+    item.viewCount += 1;
+    this.save();
+
+    const related = this.state.caseStudies
+      .filter((c) => c.slug !== item.slug && c.status === 'published')
+      .sort(
+        (a, b) =>
+          Number(b.category === item.category) - Number(a.category === item.category) ||
+          Number(b.platform === item.platform) - Number(a.platform === item.platform) ||
+          b.monthlyRevenueUsd - a.monthlyRevenueUsd,
+      )
+      .slice(0, 3);
+
+    return { item, related };
+  }
+
+  public upsertCaseStudies(
+    incoming: IndieCaseStudy[],
+    actor = 'case-writer-api',
+  ): { insertedCount: number; updatedCount: number; items: IndieCaseStudy[] } {
+    let insertedCount = 0;
+    let updatedCount = 0;
+    const saved: IndieCaseStudy[] = [];
+
+    for (const item of incoming) {
+      const idx = this.state.caseStudies.findIndex(
+        (c) =>
+          c.slug.toLowerCase() === item.slug.toLowerCase() ||
+          c.productName.trim().toLowerCase() === item.productName.trim().toLowerCase(),
+      );
+      if (idx >= 0) {
+        const prev = this.state.caseStudies[idx];
+        const merged: IndieCaseStudy = {
+          ...item,
+          id: prev.id,
+          slug: prev.slug,
+          viewCount: Math.max(prev.viewCount, item.viewCount),
+        };
+        this.state.caseStudies[idx] = merged;
+        saved.push(merged);
+        updatedCount += 1;
+      } else {
+        this.state.caseStudies.unshift(item);
+        saved.push(item);
+        insertedCount += 1;
+      }
+    }
+
+    if (saved.length > 0) {
+      this.recordAudit(
+        'CASE_STUDY_PUBLISH',
+        `${saved.length} Case ${saved.length === 1 ? 'Study' : 'Studies'}`,
+        `Published ${insertedCount} new / ${updatedCount} updated indie cases (${saved
+          .slice(0, 3)
+          .map((s) => s.productName)
+          .join(', ')})`,
+        actor,
+      );
+      this.save();
+    }
+
+    return { insertedCount, updatedCount, items: saved };
+  }
+
+  public deleteCaseStudyByAdmin(id: string): boolean {
+    const idx = this.state.caseStudies.findIndex((c) => c.id === id);
+    if (idx < 0) return false;
+    const [removed] = this.state.caseStudies.splice(idx, 1);
+    this.recordAudit(
+      'CASE_STUDY_DELETE',
+      removed.productName,
+      `Deleted indie case study "${removed.title.slice(0, 80)}"`,
+    );
+    this.save();
+    return true;
+  }
+
+  public getCasePipelineConfig(): { autoBatchEnabled: boolean; lastBatchAt: string } {
+    return {
+      autoBatchEnabled: this.state.autoCaseBatchEnabled,
+      lastBatchAt: this.state.lastCaseBatchAt,
+    };
+  }
+
+  public updateCasePipelineConfig(patch: {
+    autoBatchEnabled?: boolean;
+  }): { autoBatchEnabled: boolean; lastBatchAt: string } {
+    if (typeof patch.autoBatchEnabled === 'boolean') {
+      this.state.autoCaseBatchEnabled = patch.autoBatchEnabled;
+      this.recordAudit(
+        'CASE_PIPELINE_CONFIG',
+        '4h Indie Case Writer',
+        `Automated 4-hour 10-case AI pipeline set to ${patch.autoBatchEnabled ? 'ENABLED' : 'PAUSED'}`,
+      );
+      this.save();
+    }
+    return this.getCasePipelineConfig();
+  }
+
+  public recordCaseBatchRun(run: CaseStudyBatchRun): void {
+    if (run.status !== 'failed') {
+      this.state.lastCaseBatchAt = run.completedAt;
+    }
+    this.state.caseBatchHistory.unshift(run);
+    if (this.state.caseBatchHistory.length > 24) {
+      this.state.caseBatchHistory.length = 24;
+    }
+    this.recordAudit(
+      'CASE_BATCH_4H',
+      `${run.publishedCount}/${run.targetCount} Cases (${run.trigger})`,
+      run.summary,
+      run.trigger === 'manual_batch' ? 'admin' : 'case-scheduler-4h',
+    );
+    this.save();
+  }
+
+  public getCasePipelineStatus(isRunning: boolean): CasePipelineStatusResponse {
+    return {
+      intervalHours: SCAN_INTERVAL_HOURS,
+      cronExpression: SCAN_CRON_EXPRESSION,
+      utcSlots: FOUR_HOUR_UTC_SLOTS,
+      batchSize: CASE_BATCH_SIZE,
+      autoBatchEnabled: this.state.autoCaseBatchEnabled,
+      isRunning,
+      lastBatchAt: this.state.lastCaseBatchAt,
+      nextBatchAt: computeNextFourHourSlot(Date.now()),
+      totalCasesPublished: this.state.caseStudies.filter((c) => c.status === 'published').length,
+      totalCompletedBatches: this.state.caseBatchHistory.filter((b) => b.status !== 'failed')
+        .length,
+      aiModel: 'gemini-4-hydrogen (Thinking HIGH + Google Search)',
+      latestBatch: this.state.caseBatchHistory[0] ?? null,
+      recentBatches: this.state.caseBatchHistory.slice(0, 12),
     };
   }
 }
