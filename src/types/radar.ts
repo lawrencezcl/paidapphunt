@@ -235,3 +235,56 @@ export interface AdminOverviewStats {
   easySoloCount: number;
 }
 
+export type ScanTriggerSource = 'scheduled' | 'manual' | 'cron' | 'startup' | 'edge_auto';
+
+export type ScanSignalKind = 'new_entry' | 'rank_surge' | 'price_shift' | 'top_mover';
+
+export interface ScanSignalItem {
+  id: string;
+  kind: ScanSignalKind;
+  appId: string;
+  appName: string;
+  developer: string;
+  platform: Platform;
+  iconUrl: string;
+  iconAccent: string;
+  slug: string;
+  country: CountryCode;
+  primaryGenre: string;
+  rank: number;
+  rankDelta: number;
+  formattedPrice: string;
+  soloBuildDifficulty: number;
+  headline: string;
+  detectedAt: string;
+}
+
+export interface ScanRunRecord {
+  id: string;
+  trigger: ScanTriggerSource;
+  status: 'completed' | 'partial' | 'failed';
+  startedAt: string;
+  completedAt: string;
+  durationMs: number;
+  marketsScanned: CountryCode[];
+  appsRefreshed: number;
+  newEntriesCount: number;
+  rankMoversCount: number;
+  githubReposSynced: number;
+  summary: string;
+}
+
+export interface ScannerStatusResponse {
+  intervalHours: number;
+  cronExpression: string;
+  utcSlots: string[];
+  autoScanEnabled: boolean;
+  isScanning: boolean;
+  lastScanAt: string;
+  nextScanAt: string;
+  totalCompletedRuns: number;
+  latestRun: ScanRunRecord | null;
+  recentRuns: ScanRunRecord[];
+  latestSignals: ScanSignalItem[];
+}
+

@@ -1,0 +1,19 @@
+name: Automated 4-Hour Paid App Market Scan
+
+on:
+  schedule:
+    # Runs every 4 hours on the exact UTC slot boundary (00:00, 04:00, 08:00, 12:00, 16:00, 20:00 UTC)
+    - cron: '0 */4 * * *'
+  workflow_dispatch:
+
+jobs:
+  scan-six-markets:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger live 6-market PaidAppHunt intelligence sweep
+        run: |
+          curl -fsSL -X POST "https://paidapphunt.icu/api/scanner/run" \
+            -H "Content-Type: application/json" \
+            -d '{"trigger":"scheduled"}' \
+            | head -c 800
+          echo ""

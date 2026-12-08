@@ -23,6 +23,13 @@ import {
   enrichEditorialTeardown,
   synthesizeDetailedTeardown,
 } from '../src/lib/teardownSynthesizer';
+import {
+  computeNextFourHourSlot,
+  computeScanDeltaSignals,
+  FOUR_HOUR_UTC_SLOTS,
+  SCAN_CRON_EXPRESSION,
+  SCAN_INTERVAL_HOURS,
+} from '../src/lib/scheduler';
 import type {
   AdminAuthStatus,
   AdminOverviewStats,
@@ -41,6 +48,9 @@ import type {
   MonetizationType,
   NewsletterPreference,
   PlatformFilter,
+  ScannerStatusResponse,
+  ScanRunRecord,
+  ScanSignalItem,
   SiteSettings,
   TeardownComment,
   TeardownRecord,
@@ -82,6 +92,10 @@ interface PersistentState {
   adminPasscodeSalt?: string;
   lastAppleSyncAt: string;
   lastGithubSyncAt: string;
+  autoScanEnabled: boolean;
+  lastScanAt: string;
+  scanHistory: ScanRunRecord[];
+  latestScanSignals: ScanSignalItem[];
 }
 
 const DEFAULT_SITE_SETTINGS: SiteSettings = {
@@ -144,6 +158,31 @@ function createInitialState(): PersistentState {
     ],
     lastAppleSyncAt: `${SEED_SNAPSHOT_DATE}T02:00:00Z`,
     lastGithubSyncAt: `${SEED_SNAPSHOT_DATE}T02:05:00Z`,
+    autoScanEnabled: true,
+    lastScanAt: `${SEED_SNAPSHOT_DATE}T04:00:00Z`,
+    scanHistory: [
+      {
+        id: 'scan_init_1',
+        trigger: 'scheduled',
+        status: 'completed',
+        startedAt: `${SEED_SNAPSHOT_DATE}T03:59:52Z`,
+        completedAt: `${SEED_SNAPSHOT_DATE}T04:00:00Z`,
+        durationMs: 8140,
+        marketsScanned: ['us', 'jp', 'gb', 'de', 'hk', 'tw'],
+        appsRefreshed: 120,
+        newEntriesCount: 6,
+        rankMoversCount: 14,
+        githubReposSynced: 12,
+        summary: 'Scheduled 4h baseline sweep across 6 high-ARPU storefronts (US/JP/GB/DE/HK/TW).',
+      },
+    ],
+    latestScanSignals: computeScanDeltaSignals(
+      FULL_CATALOG.rankings,
+      FULL_CATALOG.rankings,
+      FULL_CATALOG.apps,
+      `${SEED_SNAPSHOT_DATE}T04:00:00Z`,
+      14,
+    ),
   };
 }
 
@@ -255,6 +294,21 @@ class RadarStore {
             ...(parsed.settings ?? {}),
           },
           auditLog: parsed.auditLog?.length ? parsed.auditLog : defaults.auditLog,
+          autoScanEnabled:
+            typeof parsed.autoScanEnabled === 'boolean'
+              ? parsed.autoScanEnabled
+              : defaults.autoScanEnabled,
+          lastScanAt: parsed.lastScanAt || parsed.lastAppleSyncAt || defaults.lastScanAt,
+          scanHistory: parsed.scanHistory?.length ? parsed.scanHistory : defaults.scanHistory,
+          latestScanSignals: parsed.latestScanSignals?.length
+            ? parsed.latestScanSignals
+            : computeScanDeltaSignals(
+                loadedRankings,
+                loadedRankings,
+                mergedApps,
+                parsed.lastScanAt || defaults.lastScanAt,
+                14,
+              ),
         };
       }
     } catch {
@@ -1724,6 +1778,72 @@ class RadarStore {
     this.recordAudit('ARSENAL_REMOVE', repoFullName, 'Removed repository from Indie Arsenal');
     this.save();
     return true;
+  }
+
+  // --- 4-Hour Automated Market Intelligence Scanner State ---
+  public getRankingsSnapshot(): DailyRanking[] {
+    return this.state.rankings.map((r) => ({ ...r }));
+  }
+
+  public getAppsSnapshot(): AppRecord[] {
+    return this.state.apps.map((a) => ({ ...a }));
+  }
+
+  public getScannerConfig(): { autoScanEnabled: boolean; lastScanAt: string } {
+    return {
+      autoScanEnabled: this.state.autoScanEnabled,
+      lastScanAt: this.state.lastScanAt,
+    };
+  }
+
+  public updateScannerConfig(patch: {
+    autoScanEnabled?: boolean;
+  }): { autoScanEnabled: boolean; lastScanAt: string } {
+    if (typeof patch.autoScanEnabled === 'boolean') {
+      this.state.autoScanEnabled = patch.autoScanEnabled;
+      this.recordAudit(
+        'SCANNER_CONFIG',
+        '4h Market Scanner',
+        `Automated 4-hour background scan set to ${patch.autoScanEnabled ? 'ENABLED' : 'PAUSED'}`,
+      );
+      this.save();
+    }
+    return this.getScannerConfig();
+  }
+
+  public recordScanRun(run: ScanRunRecord, signals: ScanSignalItem[]): void {
+    this.state.lastScanAt = run.completedAt;
+    this.state.scanHistory.unshift(run);
+    if (this.state.scanHistory.length > 24) {
+      this.state.scanHistory.length = 24;
+    }
+    if (signals.length > 0) {
+      this.state.latestScanSignals = signals.slice(0, 16);
+    }
+    this.recordAudit(
+      'AUTO_MARKET_SCAN',
+      `${run.marketsScanned.length} Markets (${run.trigger})`,
+      run.summary,
+      run.trigger === 'manual' ? 'admin' : 'scheduler-4h',
+    );
+    this.save();
+  }
+
+  public getScannerStatus(isScanning: boolean): ScannerStatusResponse {
+    const latestRun = this.state.scanHistory[0] ?? null;
+    return {
+      intervalHours: SCAN_INTERVAL_HOURS,
+      cronExpression: SCAN_CRON_EXPRESSION,
+      utcSlots: FOUR_HOUR_UTC_SLOTS,
+      autoScanEnabled: this.state.autoScanEnabled,
+      isScanning,
+      lastScanAt: this.state.lastScanAt,
+      nextScanAt: computeNextFourHourSlot(Date.now()),
+      totalCompletedRuns: this.state.scanHistory.filter((r) => r.status !== 'failed').length,
+      latestRun,
+      recentRuns: this.state.scanHistory.slice(0, 12),
+      latestSignals: this.state.latestScanSignals.slice(0, 14),
+    };
   }
 }
 

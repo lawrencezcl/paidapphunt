@@ -132,7 +132,9 @@ export default function App() {
     setToken(null);
   };
 
-  const isWideWorkspace = !teardownSlug && (route === 'insights' || route === 'admin');
+  const isWideWorkspace =
+    !teardownSlug &&
+    (route === 'radar' || route === 'insights' || route === 'admin');
   const showAnnouncement = Boolean(
     siteSettings?.announcementText?.trim() && !announcementDismissed && route !== 'admin',
   );
@@ -261,7 +263,7 @@ export default function App() {
       </main>
 
       <footer className="border-t border-slate-200 bg-white py-6 dark:border-slate-800 dark:bg-slate-950">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 text-xs text-slate-500 sm:flex-row sm:px-6 lg:px-8 dark:text-slate-400">
+        <div className="mx-auto flex max-w-[1520px] flex-col items-center justify-between gap-4 px-4 text-xs text-slate-500 sm:flex-row sm:px-6 lg:px-8 dark:text-slate-400">
           <p>© 2026 PaidAppHunt (paidapphunt.icu) · Global Paid App Intelligence for Indie Builders</p>
           <div className="flex flex-wrap items-center gap-5">
             <a

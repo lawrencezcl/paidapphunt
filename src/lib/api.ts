@@ -19,6 +19,8 @@ import type {
   NewsletterPreference,
   PainPoint,
   PlatformFilter,
+  ScannerStatusResponse,
+  ScanRunRecord,
   SiteSettings,
   TeardownComment,
   TeardownRecord,
@@ -417,6 +419,30 @@ export const api = {
     ),
 
   getSiteSettings: () => request<{ settings: SiteSettings }>('/api/settings'),
+
+  getScannerStatus: () => request<ScannerStatusResponse>('/api/scanner/status'),
+
+  triggerMarketScan: (trigger: 'manual' | 'scheduled' = 'manual') =>
+    request<{ run: ScanRunRecord; status: ScannerStatusResponse }>(
+      '/api/scanner/run',
+      {
+        method: 'POST',
+        body: JSON.stringify({ trigger }),
+      },
+    ),
+
+  updateAdminScanner: (
+    patch: { autoScanEnabled: boolean },
+    adminToken: string,
+  ) =>
+    request<ScannerStatusResponse>(
+      '/api/admin/scanner',
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+      adminToken,
+    ),
 
   // Enterprise Admin Operations
   getAdminOverview: (adminToken: string) =>

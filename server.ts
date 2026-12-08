@@ -23,6 +23,11 @@ import {
 } from './server/appleCollector';
 import { generateLiveAppTeardown } from './server/geminiTeardown';
 import { syncLiveGithubArsenal } from './server/githubCollector';
+import {
+  getLiveScannerStatus,
+  runFullMarketScan,
+  startFourHourScheduler,
+} from './server/scanner';
 import { radarStore } from './server/store';
 
 function extractBearerToken(req: express.Request): string | undefined {
@@ -101,6 +106,38 @@ async function startServer() {
   // 1E. Public Site Settings (Featured spotlight, Auth Wall toggle, Announcement)
   app.get('/api/settings', (_req, res) => {
     res.json({ settings: radarStore.getSiteSettings() });
+  });
+
+  // 1F. 4-Hour Automated Market Intelligence Scanner Status & Trigger
+  app.get('/api/scanner/status', (_req, res) => {
+    res.json(getLiveScannerStatus());
+  });
+
+  app.post('/api/scanner/run', async (req, res) => {
+    const cronHeader = String(req.headers['x-cron-secret'] || '').trim();
+    const envCron = process.env.CRON_SECRET?.trim();
+    const isCron = Boolean(envCron && cronHeader && cronHeader === envCron);
+    const requestedTrigger = String(req.body?.trigger || '').toLowerCase();
+    const trigger = isCron
+      ? 'cron'
+      : requestedTrigger === 'scheduled'
+        ? 'scheduled'
+        : 'manual';
+
+    try {
+      const run = await runFullMarketScan(trigger);
+      res.json({
+        run,
+        status: getLiveScannerStatus(),
+      });
+    } catch (err) {
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? `Market intelligence scan failed: ${err.message}`
+            : 'Unable to complete 6-market scan.',
+      });
+    }
   });
 
   // 2. Live Apple RSS Sync (manual trigger or cron webhook)
@@ -535,6 +572,15 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  app.patch('/api/admin/scanner', requireAdmin, (req, res) => {
+    if (typeof req.body?.autoScanEnabled === 'boolean') {
+      radarStore.updateScannerConfig({
+        autoScanEnabled: req.body.autoScanEnabled,
+      });
+    }
+    res.json(getLiveScannerStatus());
+  });
+
   app.patch('/api/admin/settings', requireAdmin, (req, res) => {
     try {
       const settings = radarStore.updateSiteSettings({
@@ -797,6 +843,7 @@ ${entries
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`PaidAppHunt server listening on http://localhost:${PORT}`);
+    startFourHourScheduler();
   });
 }
 

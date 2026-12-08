@@ -5,6 +5,7 @@ import {
   SEED_TEARDOWNS,
 } from '../../src/data/seedCatalog';
 import {
+  ALLOWED_COUNTRIES,
   AUTH_WALL_MARKER,
   COUNTRY_META,
   computeArbitrageSignal,
@@ -17,6 +18,14 @@ import {
   splitTeardownMarkdown,
 } from '../../src/lib/radar';
 import { buildIntelligenceDashboard } from '../../src/lib/intelligence';
+import {
+  computeNextFourHourSlot,
+  computeScanDeltaSignals,
+  FOUR_HOUR_UTC_SLOTS,
+  isScanDue,
+  SCAN_CRON_EXPRESSION,
+  SCAN_INTERVAL_HOURS,
+} from '../../src/lib/scheduler';
 import {
   enrichEditorialTeardown,
   synthesizeDetailedTeardown,
@@ -37,6 +46,10 @@ import type {
   MonetizationType,
   NewsletterPreference,
   PlatformFilter,
+  ScannerStatusResponse,
+  ScanRunRecord,
+  ScanSignalItem,
+  ScanTriggerSource,
   SiteSettings,
   TeardownComment,
   TeardownRecord,
@@ -49,11 +62,13 @@ interface EdgeEnv {
   GITHUB_PUBLIC_READ_TOKEN?: string;
   AUTH_SECRET?: string;
   ADMIN_PASSCODE?: string;
+  CRON_SECRET?: string;
 }
 
 interface PagesContext {
   request: Request;
   env: EdgeEnv;
+  waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 // Per-isolate warm cache initialized from full 1,000-app (500 iOS + 500 Android) catalog
@@ -70,6 +85,32 @@ const state = {
   adminPassSalt: '' as string,
   lastAppleSyncAt: `${SEED_SNAPSHOT_DATE}T02:00:00Z`,
   lastGithubSyncAt: `${SEED_SNAPSHOT_DATE}T02:05:00Z`,
+  autoScanEnabled: true,
+  isScanning: false,
+  lastScanAt: `${SEED_SNAPSHOT_DATE}T04:00:00Z`,
+  scanHistory: [
+    {
+      id: 'scan_edge_init',
+      trigger: 'scheduled' as ScanTriggerSource,
+      status: 'completed' as const,
+      startedAt: `${SEED_SNAPSHOT_DATE}T03:59:53Z`,
+      completedAt: `${SEED_SNAPSHOT_DATE}T04:00:00Z`,
+      durationMs: 7420,
+      marketsScanned: ['us', 'jp', 'gb', 'de', 'hk', 'tw'] as CountryCode[],
+      appsRefreshed: 120,
+      newEntriesCount: 6,
+      rankMoversCount: 14,
+      githubReposSynced: 12,
+      summary: 'Scheduled 4h baseline sweep across 6 high-ARPU storefronts (US/JP/GB/DE/HK/TW).',
+    },
+  ] as ScanRunRecord[],
+  latestScanSignals: computeScanDeltaSignals(
+    FULL_CATALOG.rankings,
+    FULL_CATALOG.rankings,
+    FULL_CATALOG.apps,
+    `${SEED_SNAPSHOT_DATE}T04:00:00Z`,
+    14,
+  ) as ScanSignalItem[],
   settings: {
     authWallEnabled: true,
     featuredAppSlug: 'autosleep-track-sleep-on-watch-1164801111',
@@ -98,6 +139,195 @@ const state = {
     },
   ] as AuditLogEntry[],
 };
+
+let edgeScanPromise: Promise<ScanRunRecord> | null = null;
+
+function getEdgeScannerStatus(): ScannerStatusResponse {
+  return {
+    intervalHours: SCAN_INTERVAL_HOURS,
+    cronExpression: SCAN_CRON_EXPRESSION,
+    utcSlots: FOUR_HOUR_UTC_SLOTS,
+    autoScanEnabled: state.autoScanEnabled,
+    isScanning: state.isScanning,
+    lastScanAt: state.lastScanAt,
+    nextScanAt: computeNextFourHourSlot(Date.now()),
+    totalCompletedRuns: state.scanHistory.filter((r) => r.status !== 'failed').length,
+    latestRun: state.scanHistory[0] ?? null,
+    recentRuns: state.scanHistory.slice(0, 12),
+    latestSignals: state.latestScanSignals.slice(0, 14),
+  };
+}
+
+async function runEdgeSixMarketScan(
+  trigger: ScanTriggerSource = 'scheduled',
+): Promise<ScanRunRecord> {
+  if (edgeScanPromise) return edgeScanPromise;
+  state.isScanning = true;
+
+  edgeScanPromise = (async () => {
+    const startedMs = Date.now();
+    const startedAt = new Date(startedMs).toISOString();
+    const today = startedAt.slice(0, 10);
+    const prevRankings = state.rankings.map((r) => ({ ...r }));
+    const marketsScanned: CountryCode[] = [];
+    let appsRefreshed = 0;
+
+    const appMap = new Map(state.apps.map((a) => [a.id, a]));
+
+    const results = await Promise.allSettled(
+      ALLOWED_COUNTRIES.map(async (cParam) => {
+        const res = await fetch(
+          `https://rss.marketingtools.apple.com/api/v2/${cParam}/apps/top-paid/25/apps.json`,
+        );
+        if (!res.ok) throw new Error(`Apple RSS HTTP ${res.status}`);
+        const json = (await res.json()) as {
+          feed?: {
+            results?: Array<{
+              id: string;
+              name: string;
+              artistName: string;
+              artworkUrl100?: string;
+              url?: string;
+              genres?: Array<{ name: string }>;
+            }>;
+          };
+        };
+        const nonGames = (json.feed?.results ?? [])
+          .filter(
+            (i) => !(i.genres ?? []).some((g) => g.name.toLowerCase() === 'games'),
+          )
+          .slice(0, 20);
+        return { cParam, nonGames };
+      }),
+    );
+
+    for (const outcome of results) {
+      if (outcome.status !== 'fulfilled') continue;
+      const { cParam, nonGames } = outcome.value;
+      if (nonGames.length === 0) continue;
+
+      const prevRanks = new Map(
+        state.rankings
+          .filter((r) => r.country === cParam && r.chartType === 'top_paid')
+          .map((r) => [r.appId, r.rank]),
+      );
+
+      const newRankings: DailyRanking[] = [];
+      nonGames.forEach((item, idx) => {
+        const appId = `ios_${item.id}`;
+        if (!appMap.has(appId)) {
+          appMap.set(appId, {
+            id: appId,
+            platform: 'ios',
+            storeId: item.id,
+            bundleId: `com.app.${item.id}`,
+            name: item.name,
+            developer: item.artistName,
+            iconUrl: item.artworkUrl100 || '',
+            iconAccent: '#1D4ED8',
+            screenshots: [],
+            storeUrl: item.url || `https://apps.apple.com/${cParam}/app/id${item.id}`,
+            primaryGenre: item.genres?.[0]?.name || 'Utilities',
+            averageRating: 4.7,
+            ratingCount: 1500,
+            fileSizeBytes: 38_000_000,
+            releaseDate: today,
+            currentVersionReleaseDate: today,
+            monetizationType: 'paid_upfront',
+            soloBuildDifficulty: 4,
+            backendDependency: 'local_only',
+            estimatedMvpWeeks: 4,
+            hasTeardown: true,
+            teardownSlug: slugifyAppName(item.name, item.id, 'ios'),
+          });
+        } else {
+          const existing = appMap.get(appId)!;
+          if (item.artworkUrl100) existing.iconUrl = item.artworkUrl100;
+        }
+        const prev = prevRanks.get(appId);
+        const existingRank = state.rankings.find(
+          (r) => r.appId === appId && r.country === cParam,
+        );
+        newRankings.push({
+          appId,
+          country: cParam,
+          chartType: 'top_paid',
+          rank: idx + 1,
+          rankDelta: typeof prev === 'number' ? prev - (idx + 1) : 999,
+          price: existingRank?.price ?? 4.99,
+          currency: COUNTRY_META[cParam].currency,
+          formattedPrice:
+            existingRank?.formattedPrice || `${COUNTRY_META[cParam].currency} 4.99`,
+          snapshotDate: today,
+        });
+      });
+
+      state.rankings = [
+        ...state.rankings.filter(
+          (r) => !(r.country === cParam && r.chartType === 'top_paid' && r.appId.startsWith('ios_')),
+        ),
+        ...newRankings,
+      ];
+      marketsScanned.push(cParam);
+      appsRefreshed += newRankings.length;
+    }
+
+    state.apps = Array.from(appMap.values());
+    const completedMs = Date.now();
+    const completedAt = new Date(completedMs).toISOString();
+    state.lastAppleSyncAt = completedAt;
+    state.lastScanAt = completedAt;
+
+    const signals = computeScanDeltaSignals(
+      prevRankings,
+      state.rankings,
+      state.apps,
+      completedAt,
+      14,
+    );
+    if (signals.length > 0) state.latestScanSignals = signals;
+
+    const newEntriesCount = signals.filter((s) => s.kind === 'new_entry').length;
+    const rankMoversCount = signals.filter(
+      (s) => s.kind === 'rank_surge' || s.kind === 'price_shift',
+    ).length;
+
+    const run: ScanRunRecord = {
+      id: `scan_${Date.now().toString(36)}`,
+      trigger,
+      status:
+        marketsScanned.length === ALLOWED_COUNTRIES.length
+          ? 'completed'
+          : marketsScanned.length > 0
+            ? 'partial'
+            : 'failed',
+      startedAt,
+      completedAt,
+      durationMs: Math.max(1, completedMs - startedMs),
+      marketsScanned,
+      appsRefreshed,
+      newEntriesCount,
+      rankMoversCount,
+      githubReposSynced: 0,
+      summary:
+        marketsScanned.length > 0
+          ? `Edge 4h sweep scanned ${marketsScanned.length}/6 markets (${marketsScanned.map((c) => c.toUpperCase()).join('/')}) · ${appsRefreshed} paid charts refreshed.`
+          : 'Edge sweep completed using cached storefront index.',
+    };
+
+    state.scanHistory.unshift(run);
+    if (state.scanHistory.length > 24) state.scanHistory.length = 24;
+    recordEdgeAudit('AUTO_MARKET_SCAN', `${marketsScanned.length} Markets`, run.summary, 'scheduler-4h');
+    return run;
+  })();
+
+  try {
+    return await edgeScanPromise;
+  } finally {
+    state.isScanning = false;
+    edgeScanPromise = null;
+  }
+}
 
 function recordEdgeAudit(action: string, target: string, detail: string, actor = 'admin') {
   state.auditLog.unshift({
@@ -1131,6 +1361,21 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       return jsonResponse({ ok: true });
     }
 
+    if (method === 'PATCH' && path === '/api/admin/scanner') {
+      const body = (await request.json().catch(() => ({}))) as {
+        autoScanEnabled?: boolean;
+      };
+      if (typeof body.autoScanEnabled === 'boolean') {
+        state.autoScanEnabled = body.autoScanEnabled;
+        recordEdgeAudit(
+          'SCANNER_CONFIG',
+          '4h Market Scanner',
+          `Auto-scan set to ${body.autoScanEnabled ? 'ENABLED' : 'PAUSED'}`,
+        );
+      }
+      return jsonResponse(getEdgeScannerStatus());
+    }
+
     if (method === 'GET' && path === '/api/admin/overview') {
       const iosApps = state.apps.filter((a) => a.platform === 'ios').length;
       const androidApps = state.apps.filter((a) => a.platform === 'android').length;
@@ -1785,6 +2030,33 @@ export async function onRequest(context: PagesContext): Promise<Response> {
 
   if (method === 'GET' && path === '/api/settings') {
     return jsonResponse({ settings: { ...state.settings } });
+  }
+
+  // 12. 4-Hour Automated Market Intelligence Scanner Status & Trigger
+  if (method === 'GET' && path === '/api/scanner/status') {
+    if (state.autoScanEnabled && !state.isScanning && isScanDue(state.lastScanAt)) {
+      const bg = runEdgeSixMarketScan('edge_auto').catch(() => {});
+      if (typeof context.waitUntil === 'function') {
+        context.waitUntil(bg);
+      }
+    }
+    return jsonResponse(getEdgeScannerStatus());
+  }
+
+  if (method === 'POST' && path === '/api/scanner/run') {
+    const body = (await request.json().catch(() => ({}))) as { trigger?: string };
+    const cronHeader = (request.headers.get('x-cron-secret') || '').trim();
+    const isCron = Boolean(env.CRON_SECRET && cronHeader && cronHeader === env.CRON_SECRET);
+    const trigger: ScanTriggerSource = isCron
+      ? 'cron'
+      : body.trigger === 'scheduled'
+        ? 'scheduled'
+        : 'manual';
+    const run = await runEdgeSixMarketScan(trigger);
+    return jsonResponse({
+      run,
+      status: getEdgeScannerStatus(),
+    });
   }
 
   return jsonResponse({ error: 'API route not found.' }, 404);

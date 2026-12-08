@@ -2,25 +2,20 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
-  BarChart3,
   Bookmark,
   ChevronLeft,
   ChevronRight,
   Clock,
-  Command,
   Compass,
   Eye,
   Globe2,
   ListFilter,
-  Moon,
-  RefreshCw,
   Search,
-  Sparkles,
-  Sun,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type CatalogTotals, type TeardownSummary } from '../lib/api';
 import { COPY, type Locale } from '../lib/i18n';
+import type { IntelligenceDashboardData } from '../lib/intelligence';
 import {
   ALLOWED_COUNTRIES,
   applyRadarPreset,
@@ -38,9 +33,11 @@ import type {
   CrossCountryMatrixRow,
   PlatformFilter,
   RadarFilters,
+  ScannerStatusResponse,
 } from '../types/radar';
 import { AppIcon } from './AppIcon';
 import { AppInspectorDrawer, type InspectorAppContext } from './AppInspectorDrawer';
+import { CommandStationDeck } from './CommandStationDeck';
 
 type RadarViewMode = 'leaderboard' | 'matrix';
 const PAGE_SIZE = 30;
@@ -114,6 +111,10 @@ export function RadarView({
   });
   const [loading, setLoading] = useState<boolean>(true);
   const [syncing, setSyncing] = useState<boolean>(false);
+  const [intelligence, setIntelligence] = useState<IntelligenceDashboardData | null>(null);
+  const [scannerStatus, setScannerStatus] = useState<ScannerStatusResponse | null>(null);
+  const [refreshNonce, setRefreshNonce] = useState<number>(0);
+  const lastSeenScanAtRef = useRef<string>('');
   const [notice, setNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(
     null,
   );
@@ -167,6 +168,52 @@ export function RadarView({
     };
   }, [featuredAppSlug]);
 
+  // Load Executive Intelligence Big-Screen snapshot for Command Station Deck
+  useEffect(() => {
+    let active = true;
+    api
+      .getIntelligence({
+        platform: filters.platform ?? 'all',
+        country: 'all',
+        genre: filters.genre ?? 'all',
+      })
+      .then((res) => {
+        if (active) setIntelligence(res);
+      })
+      .catch(() => {
+        // Non-blocking enhancement
+      });
+    return () => {
+      active = false;
+    };
+  }, [filters.platform, filters.genre, refreshNonce]);
+
+  // Poll 4-Hour Automated Scanner Status every 60s and auto-refresh main site when a new sweep lands
+  const loadScannerStatus = useCallback(async () => {
+    try {
+      const status = await api.getScannerStatus();
+      setScannerStatus(status);
+      if (
+        lastSeenScanAtRef.current &&
+        status.lastScanAt &&
+        status.lastScanAt !== lastSeenScanAtRef.current
+      ) {
+        setRefreshNonce((n) => n + 1);
+      }
+      if (status.lastScanAt) {
+        lastSeenScanAtRef.current = status.lastScanAt;
+      }
+    } catch {
+      // Non-blocking
+    }
+  }, []);
+
+  useEffect(() => {
+    loadScannerStatus();
+    const pollId = window.setInterval(loadScannerStatus, 60_000);
+    return () => window.clearInterval(pollId);
+  }, [loadScannerStatus]);
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -193,7 +240,7 @@ export function RadarView({
     return () => {
       active = false;
     };
-  }, [filters.country, filters.chartType, filters.platform]);
+  }, [filters.country, filters.chartType, filters.platform, refreshNonce]);
 
   // Load 6-country arbitrage matrix whenever Matrix view is active or chartType/platform changes
   useEffect(() => {
@@ -222,7 +269,7 @@ export function RadarView({
     return () => {
       active = false;
     };
-  }, [viewMode, filters.chartType, filters.platform]);
+  }, [viewMode, filters.chartType, filters.platform, refreshNonce]);
 
   const availableGenres = useMemo(() => {
     const sourceApps =
@@ -305,31 +352,18 @@ export function RadarView({
     setSyncing(true);
     setNotice(null);
     try {
-      const res = await api.syncCharts(filters.country, filters.chartType);
-      const refreshed = await api.getCharts(
-        filters.country,
-        filters.chartType,
-        filters.platform ?? 'all',
-      );
-      setRows(refreshed.rows);
-      setLastSyncedAt(refreshed.lastSyncedAt);
-      setTotalTeardowns(refreshed.totalTeardowns);
-      if (refreshed.catalogTotals) setCatalogTotals(refreshed.catalogTotals);
-      if (viewMode === 'matrix') {
-        const matrixRes = await api.getCrossCountryMatrix(
-          filters.chartType,
-          filters.platform ?? 'all',
-        );
-        setMatrixRows(matrixRes.rows);
-      }
+      const { run, status } = await api.triggerMarketScan('manual');
+      setScannerStatus(status);
+      if (status.lastScanAt) lastSeenScanAtRef.current = status.lastScanAt;
+      setRefreshNonce((n) => n + 1);
       setNotice({
         kind: 'info',
-        text: `Synced ${res.syncedCount ?? res.rows.length} live Apple App Store entries for ${COUNTRY_META[filters.country].code}.`,
+        text: run.summary,
       });
     } catch (err) {
       setNotice({
         kind: 'error',
-        text: err instanceof Error ? err.message : 'Live sync failed.',
+        text: err instanceof Error ? err.message : 'Live 6-market scan failed.',
       });
     } finally {
       setSyncing(false);
@@ -374,144 +408,27 @@ export function RadarView({
     filters.searchQuery.trim().length > 0;
 
   return (
-    <div className="space-y-8">
-      {/* Editorial Hero Header + Workspace Utility Bar */}
-      <section className="flex flex-col gap-6 border-b border-slate-200 pb-8 lg:flex-row lg:items-end lg:justify-between dark:border-slate-800">
-        <div className="max-w-3xl space-y-3">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            paidapphunt.icu · iOS &amp; Android (AOS) ·{' '}
-            <span className="font-mono tabular-nums">
-              {catalogTotals.ios} iOS + {catalogTotals.android} AOS
-            </span>{' '}
-            · Snapshot{' '}
-            <span className="font-mono tabular-nums">
-              {lastSyncedAt ? lastSyncedAt.slice(0, 10) : '2026-12-08'}
-            </span>
-          </p>
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
-            {t.heroTitle}
-          </h1>
-          <p className="max-w-2xl text-base leading-relaxed text-slate-600 dark:text-slate-400">
-            {t.heroSubtitle}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {onOpenInsights && (
-            <button
-              type="button"
-              onClick={onOpenInsights}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800"
-            >
-              <BarChart3 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              {locale === 'zh' ? '数据大屏' : 'Big Screen'}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => onOpenAnalyze('', filters.country)}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 whitespace-nowrap shrink-0"
-          >
-            <Sparkles className="h-4 w-4" />
-            {t.analyzeApp}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleLiveSync}
-            disabled={syncing}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
-            {syncing ? t.syncing : t.syncLive}
-          </button>
-
-          {onOpenCommandPalette && (
-            <button
-              type="button"
-              onClick={onOpenCommandPalette}
-              aria-label="Open Command Palette"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-mono text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <Command className="h-3.5 w-3.5 text-slate-400" />
-              <span>⌘K</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onToggleLocale}
-            aria-label="Toggle language between English and Chinese"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-mono text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            {locale === 'en' ? '中文' : 'EN'}
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleDarkMode}
-            aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 transition-colors hover:bg-slate-50 shrink-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
-        </div>
-      </section>
-
-      {/* Full-Width 4-Column KPI Strip */}
-      <section
-        aria-label="Market snapshot metrics"
-        className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 shadow-xs sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-800"
-      >
-        <div className="flex flex-col justify-between bg-white px-5 py-4 dark:bg-slate-900">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Catalog Indexed
-          </p>
-          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-slate-950 dark:text-white">
-            {catalogTotals.all.toLocaleString()}
-          </p>
-          <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
-            {catalogTotals.ios} iOS · {catalogTotals.android} AOS
-          </p>
-        </div>
-
-        <div className="flex flex-col justify-between bg-white px-5 py-4 dark:bg-slate-900">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Local-Only Apps
-          </p>
-          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-slate-950 dark:text-white">
-            {metrics.localPct}%
-          </p>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            $0 monthly server cost
-          </p>
-        </div>
-
-        <div className="flex flex-col justify-between bg-white px-5 py-4 dark:bg-slate-900">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Solo-Buildable (≤ 4/10)
-          </p>
-          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-slate-950 dark:text-white">
-            {metrics.easyCount}
-          </p>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            In current view ({rows.length})
-          </p>
-        </div>
-
-        <div className="flex flex-col justify-between bg-white px-5 py-4 dark:bg-slate-900">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Full Teardowns
-          </p>
-          <p className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-slate-950 dark:text-white">
-            {totalTeardowns.toLocaleString()}
-          </p>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            100% covered · {metrics.arbitrageCount} gaps
-          </p>
-        </div>
-      </section>
+    <div className="mx-auto w-full max-w-[1520px] space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+      {/* Pro-Grade Big-Screen Command Station Deck (4h Live Scanner + KPIs + 6-Market Pulse + Quadrant + Signal Feed) */}
+      <CommandStationDeck
+        locale={locale}
+        darkMode={darkMode}
+        activeCountry={filters.country}
+        catalogTotals={catalogTotals}
+        intelligence={intelligence}
+        scannerStatus={scannerStatus}
+        scanningNow={syncing}
+        onSelectCountry={(country) =>
+          setFilters((prev) => ({ ...prev, country }))
+        }
+        onTriggerScan={handleLiveSync}
+        onOpenTeardown={onOpenTeardown}
+        onOpenInsights={onOpenInsights}
+        onOpenCommandPalette={onOpenCommandPalette}
+        onOpenAnalyze={onOpenAnalyze}
+        onToggleLocale={onToggleLocale}
+        onToggleDarkMode={onToggleDarkMode}
+      />
 
       {/* Featured Teardown Spotlight with Official App Store Screens */}
       {featuredTeardown && (

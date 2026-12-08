@@ -1,8 +1,23 @@
-import { ExternalLink, Globe2, Plus, RefreshCw, Trash2, Wrench } from 'lucide-react';
+import {
+  Clock,
+  ExternalLink,
+  Globe2,
+  Play,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Wrench,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { ALLOWED_COUNTRIES, COUNTRY_META } from '../../lib/radar';
-import type { CountryCode, GithubCategoryTag, GithubTool } from '../../types/radar';
+import { computeRemainingMs, formatCountdown } from '../../lib/scheduler';
+import type {
+  CountryCode,
+  GithubCategoryTag,
+  GithubTool,
+  ScannerStatusResponse,
+} from '../../types/radar';
 
 interface AdminPipelinesPanelProps {
   adminToken: string;
@@ -22,6 +37,10 @@ export function AdminPipelinesPanel({ adminToken }: AdminPipelinesPanelProps) {
   const [tools, setTools] = useState<GithubTool[]>([]);
   const [lastGhSync, setLastGhSync] = useState('');
   const [syncingGh, setSyncingGh] = useState(false);
+  const [scannerStatus, setScannerStatus] = useState<ScannerStatusResponse | null>(null);
+  const [runningFullScan, setRunningFullScan] = useState(false);
+  const [togglingAuto, setTogglingAuto] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(
     null,
   );
@@ -37,9 +56,13 @@ export function AdminPipelinesPanel({ adminToken }: AdminPipelinesPanelProps) {
 
   const loadTools = useCallback(async () => {
     try {
-      const res = await api.getArsenal();
-      setTools(res.tools);
-      setLastGhSync(res.lastSyncedAt);
+      const [arsenalRes, scanRes] = await Promise.all([
+        api.getArsenal(),
+        api.getScannerStatus(),
+      ]);
+      setTools(arsenalRes.tools);
+      setLastGhSync(arsenalRes.lastSyncedAt);
+      setScannerStatus(scanRes);
     } catch {
       // ignore
     }
@@ -47,7 +70,50 @@ export function AdminPipelinesPanel({ adminToken }: AdminPipelinesPanelProps) {
 
   useEffect(() => {
     loadTools();
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
   }, [loadTools]);
+
+  const handleToggleAutoScan = async () => {
+    if (!scannerStatus) return;
+    setTogglingAuto(true);
+    setNotice(null);
+    try {
+      const next = await api.updateAdminScanner(
+        { autoScanEnabled: !scannerStatus.autoScanEnabled },
+        adminToken,
+      );
+      setScannerStatus(next);
+      setNotice({
+        kind: 'success',
+        text: `Automated 4-hour background scanner ${next.autoScanEnabled ? 'enabled' : 'paused'}.`,
+      });
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Unable to update scanner schedule.',
+      });
+    } finally {
+      setTogglingAuto(false);
+    }
+  };
+
+  const handleRunFullScan = async () => {
+    setRunningFullScan(true);
+    setNotice(null);
+    try {
+      const { run, status } = await api.triggerMarketScan('manual');
+      setScannerStatus(status);
+      setNotice({ kind: 'success', text: run.summary });
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Full 6-market scan failed.',
+      });
+    } finally {
+      setRunningFullScan(false);
+    }
+  };
 
   const handleSyncCountry = async (country: CountryCode) => {
     setSyncingCountry(country);
@@ -161,6 +227,147 @@ export function AdminPipelinesPanel({ adminToken }: AdminPipelinesPanelProps) {
           {notice.text}
         </div>
       )}
+
+      {/* Automated 4-Hour Background Market Intelligence Scheduler */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                4-Hour Automated Market Intelligence Scanner
+              </h2>
+              <span className="font-mono text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                {scannerStatus?.cronExpression ?? '0 */4 * * *'}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Scans all 6 high-ARPU storefronts (US/JP/GB/DE/HK/TW) &amp; GitHub star velocity every 4 hours (UTC 00/04/08/12/16/20) and auto-publishes fresh movers to the main Command Station.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={togglingAuto || !scannerStatus}
+              onClick={handleToggleAutoScan}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                scannerStatus?.autoScanEnabled
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                  : 'border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              Auto-Scan 4h: {scannerStatus?.autoScanEnabled ? 'ON' : 'PAUSED'}
+            </button>
+            <button
+              type="button"
+              disabled={runningFullScan || Boolean(scannerStatus?.isScanning)}
+              onClick={handleRunFullScan}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {runningFullScan || scannerStatus?.isScanning ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              {runningFullScan || scannerStatus?.isScanning
+                ? 'Scanning 6 Markets...'
+                : 'Run 6-Market Scan Now'}
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-lg border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+            <p className="text-[11px] font-medium text-slate-500">Next Scheduled Run</p>
+            <p className="mt-1 font-mono text-base font-bold tabular-nums text-slate-950 dark:text-white">
+              {scannerStatus?.autoScanEnabled === false
+                ? 'PAUSED'
+                : scannerStatus?.nextScanAt
+                  ? formatCountdown(computeRemainingMs(scannerStatus.nextScanAt, nowMs))
+                  : '04:00:00'}
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+            <p className="text-[11px] font-medium text-slate-500">Last Completed Sweep</p>
+            <p className="mt-1 font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+              {scannerStatus?.lastScanAt
+                ? scannerStatus.lastScanAt.slice(0, 16).replace('T', ' ') + ' UTC'
+                : '—'}
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+            <p className="text-[11px] font-medium text-slate-500">Completed Runs</p>
+            <p className="mt-1 font-mono text-base font-bold tabular-nums text-slate-950 dark:text-white">
+              {scannerStatus?.totalCompletedRuns ?? 0}
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200/80 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+            <p className="text-[11px] font-medium text-slate-500">Latest Signals Detected</p>
+            <p className="mt-1 font-mono text-base font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+              {scannerStatus?.latestSignals.length ?? 0} signals
+            </p>
+          </div>
+        </div>
+
+        {/* Execution History Table */}
+        {scannerStatus && scannerStatus.recentRuns.length > 0 && (
+          <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200/80 dark:border-slate-800">
+            <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
+                  <th className="px-3 py-2">Timestamp (UTC)</th>
+                  <th className="px-3 py-2">Trigger</th>
+                  <th className="px-3 py-2">Markets</th>
+                  <th className="px-3 py-2 text-right">Rows</th>
+                  <th className="px-3 py-2 text-right">New / Movers</th>
+                  <th className="px-3 py-2 text-right">Duration</th>
+                  <th className="px-3 py-2 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {scannerStatus.recentRuns.slice(0, 8).map((run) => (
+                  <tr key={run.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
+                    <td className="px-3 py-2 font-mono text-[11px] tabular-nums text-slate-700 dark:text-slate-300">
+                      {run.completedAt.slice(0, 19).replace('T', ' ')}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-[11px] uppercase text-slate-600 dark:text-slate-400">
+                      {run.trigger}
+                    </td>
+                    <td className="px-3 py-2 font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                      {run.marketsScanned.length > 0
+                        ? run.marketsScanned.map((m) => m.toUpperCase()).join(' ')
+                        : '—'}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-900 dark:text-white">
+                      {run.appsRefreshed}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                      +{run.newEntriesCount} / {run.rankMoversCount}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono tabular-nums text-slate-500">
+                      {(run.durationMs / 1000).toFixed(1)}s
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono text-[11px] font-semibold">
+                      <span
+                        className={
+                          run.status === 'completed'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : run.status === 'partial'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-rose-700 dark:text-rose-400'
+                        }
+                      >
+                        {run.status.toUpperCase()}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       {/* 6-Country Apple RSS Chart Sync Matrix */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
