@@ -1,4 +1,4 @@
-import { ArrowRight, Loader2, Sparkles } from 'lucide-react';
+import { ArrowRight, Clock, Loader2, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type TeardownSummary } from '../lib/api';
 import { COPY, type Locale } from '../lib/i18n';
@@ -45,13 +45,14 @@ export function TeardownsDirectoryView({
       <section className="flex flex-col gap-5 border-b border-slate-200 pb-8 sm:flex-row sm:items-end sm:justify-between dark:border-slate-800">
         <div className="max-w-2xl space-y-2.5">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Reverse-Engineering Archive · Sorted by Indie Votes
+            Reverse-Engineering Archive ·{' '}
+            <span className="font-mono tabular-nums">{items.length}</span> Published Reports · Sorted by Indie Votes
           </p>
           <h1 className="text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white">
             Paid App Teardown Library
           </h1>
           <p className="text-base text-slate-600 dark:text-slate-400">
-            Deep architectural breakdowns of profitable paid iOS apps—covering willingness-to-pay psychology, 1–2 star hijack angles, and open-source MVP blueprints.
+            Deep architectural breakdowns of profitable paid iOS apps—with official App Store screens, willingness-to-pay psychology, 1–2 star hijack angles, and open-source MVP blueprints.
           </p>
         </div>
 
@@ -86,65 +87,131 @@ export function TeardownsDirectoryView({
           Loading teardowns...
         </div>
       ) : (
-        <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-          {visible.map((item) => (
-            <article
-              key={item.id}
-              className="flex flex-col gap-5 p-6 transition-colors hover:bg-slate-50/70 lg:flex-row lg:items-center lg:justify-between dark:hover:bg-slate-800/30"
-            >
-              <div className="flex items-start gap-4 max-w-3xl">
-                <AppIcon
-                  name={item.app.name}
-                  iconUrl={item.app.iconUrl}
-                  accent={item.app.iconAccent}
-                />
-                <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    {item.app.primaryGenre} ·{' '}
-                    {item.app.backendDependency === 'local_only'
-                      ? 'Local-Only'
-                      : 'Light Cloud'}{' '}
-                    · Difficulty{' '}
-                    <span className="font-mono tabular-nums font-semibold text-slate-800 dark:text-slate-200">
-                      {item.app.soloBuildDifficulty}/10
-                    </span>{' '}
-                    · {item.app.estimatedMvpWeeks}w MVP · {item.publishedAt}
-                  </p>
-                  <h2 className="text-lg font-bold tracking-tight text-slate-950 dark:text-white">
-                    <button
-                      type="button"
-                      onClick={() => onOpenTeardown(item.slug)}
-                      className="text-left hover:text-blue-600 dark:hover:text-blue-400"
-                    >
-                      {item.title}
-                    </button>
-                  </h2>
-                  <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-                    {item.tldrSummary}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {item.payReasonTags.join(' · ')}
-                  </p>
-                </div>
-              </div>
+        <div className="grid grid-cols-1 gap-5">
+          {visible.map((item) => {
+            const shots = (item.screenshots ?? []).slice(0, 3);
+            const diffPct = Math.min(100, Math.max(10, item.app.soloBuildDifficulty * 10));
+            return (
+              <article
+                key={item.id}
+                className="group overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition-all hover:border-slate-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
+              >
+                <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
+                  {/* Editorial Summary Column */}
+                  <div className="space-y-3 lg:col-span-8">
+                    <div className="flex items-start gap-4">
+                      <AppIcon
+                        name={item.app.name}
+                        iconUrl={item.app.iconUrl}
+                        accent={item.app.iconAccent}
+                        size="lg"
+                      />
+                      <div className="min-w-0 space-y-1">
+                        <p className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                          <span>{item.app.primaryGenre}</span>
+                          <span>·</span>
+                          <span>
+                            {item.app.backendDependency === 'local_only'
+                              ? 'Local-Only ($0)'
+                              : 'Light Cloud'}
+                          </span>
+                          <span>·</span>
+                          <span className="font-mono tabular-nums">
+                            {item.app.estimatedMvpWeeks}w MVP
+                          </span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                            <Clock className="h-3 w-3" />
+                            {item.readMinutes || 4}m read
+                          </span>
+                        </p>
 
-              <div className="flex items-center justify-between gap-6 border-t border-slate-100 pt-4 lg:flex-col lg:items-end lg:border-t-0 lg:pt-0 shrink-0 dark:border-slate-800">
-                <div className="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                  <span>{item.voteWorthBuilding} worth rebuilding</span>
-                  <span>·</span>
-                  <span>{formatCompactNumber(item.viewCount)} views</span>
+                        <h2 className="text-lg font-bold tracking-tight text-slate-950 sm:text-xl dark:text-white">
+                          <button
+                            type="button"
+                            onClick={() => onOpenTeardown(item.slug)}
+                            className="text-left transition-colors hover:text-blue-600 dark:hover:text-blue-400"
+                          >
+                            {item.title}
+                          </button>
+                        </h2>
+                      </div>
+                    </div>
+
+                    <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+                      {item.tldrSummary}
+                    </p>
+
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-3.5 dark:border-slate-800">
+                      <div className="flex flex-wrap items-center gap-4 text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            Solo Difficulty
+                          </span>
+                          <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                            <div
+                              className={`h-full rounded-full ${
+                                item.app.soloBuildDifficulty <= 3
+                                  ? 'bg-emerald-500'
+                                  : item.app.soloBuildDifficulty <= 6
+                                    ? 'bg-amber-500'
+                                    : 'bg-red-500'
+                              }`}
+                              style={{ width: `${diffPct}%` }}
+                            />
+                          </div>
+                          <span className="font-mono font-semibold tabular-nums text-slate-800 dark:text-slate-200">
+                            {item.app.soloBuildDifficulty}/10
+                          </span>
+                        </div>
+
+                        <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                          {item.voteWorthBuilding} worth rebuilding ·{' '}
+                          {formatCompactNumber(item.viewCount)} views
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenTeardown(item.slug)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-950 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-600 whitespace-nowrap shrink-0 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-blue-500 dark:hover:text-white"
+                      >
+                        {t.readTeardown}
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Mini App Store Screenshot Preview Strip */}
+                  {shots.length > 0 && (
+                    <div className="lg:col-span-4">
+                      <button
+                        type="button"
+                        onClick={() => onOpenTeardown(item.slug)}
+                        aria-label={`Inspect ${item.app.name} screenshots and teardown`}
+                        className="grid w-full grid-cols-3 gap-2 rounded-xl border border-slate-200/80 bg-slate-50 p-2.5 transition-colors group-hover:border-blue-300 dark:border-slate-800 dark:bg-slate-950/60 dark:group-hover:border-blue-800"
+                      >
+                        {shots.map((url, idx) => (
+                          <div
+                            key={url}
+                            className="aspect-[9/16] overflow-hidden rounded-lg border border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-slate-900"
+                          >
+                            <img
+                              src={url}
+                              alt={`${item.app.name} screen ${idx + 1}`}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover object-top"
+                            />
+                          </div>
+                        ))}
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenTeardown(item.slug)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-950 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-600 whitespace-nowrap shrink-0 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-blue-500 dark:hover:text-white"
-                >
-                  {t.readTeardown}
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
     </div>

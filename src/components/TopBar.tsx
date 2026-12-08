@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { COPY, type Locale } from '../lib/i18n';
 import type { AuthUser } from '../types/radar';
 
-export type ActiveRoute = 'radar' | 'teardowns' | 'arsenal' | 'digest';
+export type ActiveRoute = 'radar' | 'teardowns' | 'arsenal' | 'digest' | 'admin';
 
 interface TopBarProps {
   activeRoute: ActiveRoute;
@@ -30,6 +30,7 @@ export function TopBar({
     { id: 'teardowns', label: t.navTeardowns, path: '/teardowns' },
     { id: 'arsenal', label: t.navArsenal, path: '/arsenal' },
     { id: 'digest', label: t.navDigest, path: '/digest' },
+    { id: 'admin', label: t.navAdmin, path: '/admin' },
   ];
 
   const handleLinkClick = (e: React.MouseEvent, path: string) => {

@@ -6,6 +6,7 @@ import type {
   GithubTool,
   GroundingSource,
   TeardownRecord,
+  TeardownStatus,
 } from '../src/types/radar';
 import type { AppleAppDetail, AppleReviewSample } from './appleCollector';
 
@@ -52,9 +53,10 @@ export async function generateLiveAppTeardown(params: {
   detail: AppleAppDetail;
   reviews: { positive: AppleReviewSample[]; negative: AppleReviewSample[] };
   availableTools: GithubTool[];
+  initialStatus?: TeardownStatus;
 }): Promise<{ app: AppRecord; teardown: TeardownRecord }> {
   const ai = createGeminiClient();
-  const { detail, reviews, availableTools } = params;
+  const { detail, reviews, availableTools, initialStatus = 'draft' } = params;
 
   const toolCatalogText = availableTools
     .map((t) => `- ${t.repoFullName} (${t.categoryTag}): ${t.description}`)
@@ -273,6 +275,7 @@ Include a concise SQLite/SwiftData schema code block in Section 5.`;
     developer: detail.developer,
     iconUrl: detail.iconUrl,
     iconAccent: '#1D4ED8',
+    screenshots: detail.screenshotUrls,
     storeUrl: detail.storeUrl,
     primaryGenre: detail.primaryGenre,
     averageRating: detail.averageRating,
@@ -284,19 +287,22 @@ Include a concise SQLite/SwiftData schema code block in Section 5.`;
     soloBuildDifficulty: difficulty,
     backendDependency: backend,
     estimatedMvpWeeks: weeks,
-    hasTeardown: true,
-    teardownSlug: slug,
+    hasTeardown: initialStatus === 'published',
+    teardownSlug: initialStatus === 'published' ? slug : undefined,
   };
 
+  const nowIso = new Date().toISOString();
   const teardown: TeardownRecord = {
     id: `td_${crypto.randomBytes(6).toString('hex')}`,
     appId,
     slug,
+    status: initialStatus,
     title: `${detail.name}: Reverse-Engineering Its ${detail.formattedPrice} Monetization & Indie Hijack Playbook`,
     tldrSummary: stage1.tldr_summary,
     targetPersona: stage1.target_persona,
     moatType: stage1.moat_type,
     payReasonTags: (stage1.pay_reason_tags ?? []).slice(0, 4),
+    screenshots: detail.screenshotUrls,
     painPoints: (stage1.top_pain_points ?? []).map((p) => ({
       issue: p.issue,
       userQuoteSummary: p.user_quote_summary,
@@ -310,11 +316,13 @@ Include a concise SQLite/SwiftData schema code block in Section 5.`;
     },
     markdownContent,
     groundingSources,
-    viewCount: 1,
-    voteWorthBuilding: 1,
+    aiModel: 'gemini-4-hydrogen',
+    aiGeneratedAt: nowIso,
+    viewCount: 0,
+    voteWorthBuilding: 0,
     voteTooCrowded: 0,
     voteBuildingNow: 0,
-    publishedAt: new Date().toISOString().slice(0, 10),
+    publishedAt: nowIso.slice(0, 10),
   };
 
   return { app, teardown };

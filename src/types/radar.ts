@@ -15,6 +15,8 @@ export type GithubCategoryTag =
   | 'ui-kit'
   | 'audio-video';
 
+export type TeardownStatus = 'draft' | 'published';
+
 export interface AppRecord {
   id: string; // e.g., ios_1164801111
   platform: 'ios' | 'android';
@@ -24,6 +26,7 @@ export interface AppRecord {
   developer: string;
   iconUrl: string;
   iconAccent: string; // Deterministic fallback accent hex if icon fails
+  screenshots: string[]; // Official App Store screenshots
   storeUrl: string;
   primaryGenre: string;
   averageRating: number;
@@ -73,20 +76,30 @@ export interface TeardownRecord {
   id: string;
   appId: string;
   slug: string;
+  status: TeardownStatus;
   title: string;
   tldrSummary: string;
   targetPersona: string;
   moatType: string;
   payReasonTags: string[];
+  screenshots: string[];
   painPoints: PainPoint[];
   techStack: TechStackBlueprint;
   markdownContent: string;
   groundingSources?: GroundingSource[];
+  aiModel?: string;
+  aiGeneratedAt?: string;
   viewCount: number;
   voteWorthBuilding: number;
   voteTooCrowded: number;
   voteBuildingNow: number;
   publishedAt: string;
+}
+
+export interface AdminAuthStatus {
+  configured: boolean;
+  requiresSetup: boolean;
+  authenticated: boolean;
 }
 
 export interface TeardownComment {

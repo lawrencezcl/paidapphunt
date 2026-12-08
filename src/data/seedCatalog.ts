@@ -1,3 +1,4 @@
+import { APP_MEDIA } from './appMedia';
 import type {
   AppRecord,
   DailyRanking,
@@ -8,7 +9,21 @@ import type {
 
 export const SEED_SNAPSHOT_DATE = '2026-12-08';
 
-export const SEED_APPS: AppRecord[] = [
+type SeedAppInput = Omit<AppRecord, 'iconUrl' | 'screenshots'> & {
+  iconUrl?: string;
+  screenshots?: string[];
+};
+
+function hydrateApp(app: SeedAppInput): AppRecord {
+  const media = APP_MEDIA[app.storeId];
+  return {
+    ...app,
+    iconUrl: app.iconUrl || media?.iconUrl || '',
+    screenshots: app.screenshots?.length ? app.screenshots : (media?.screenshots ?? []),
+  };
+}
+
+const RAW_SEED_APPS: SeedAppInput[] = [
   {
     id: 'ios_1164801111',
     platform: 'ios',
@@ -283,6 +298,8 @@ export const SEED_APPS: AppRecord[] = [
   },
 ];
 
+export const SEED_APPS: AppRecord[] = RAW_SEED_APPS.map(hydrateApp);
+
 export const SEED_RANKINGS: DailyRanking[] = [
   // US Top Paid
   { appId: 'ios_1164801111', country: 'us', chartType: 'top_paid', rank: 1, rankDelta: 2, price: 5.99, currency: 'USD', formattedPrice: '$5.99', snapshotDate: SEED_SNAPSHOT_DATE },
@@ -356,11 +373,19 @@ export const SEED_RANKINGS: DailyRanking[] = [
   { appId: 'ios_1454778585', country: 'tw', chartType: 'top_grossing_tools', rank: 6, rankDelta: 999, price: 0, currency: 'TWD', formattedPrice: 'IAP NT$320', snapshotDate: SEED_SNAPSHOT_DATE },
 ];
 
-export const SEED_TEARDOWNS: TeardownRecord[] = [
+type SeedTeardownInput = Omit<TeardownRecord, 'status' | 'screenshots' | 'aiModel' | 'aiGeneratedAt'> & {
+  status?: TeardownRecord['status'];
+  screenshots?: string[];
+  aiModel?: string;
+  aiGeneratedAt?: string;
+};
+
+const RAW_SEED_TEARDOWNS: SeedTeardownInput[] = [
   {
     id: 'td_autosleep',
     appId: 'ios_1164801111',
     slug: 'autosleep-ios-1164801111',
+    status: 'published',
     title: 'AutoSleep: Why a $5.99 Zero-Backend Sleep App Still Beats $70/yr Subscriptions',
     tldrSummary:
       'AutoSleep dominates Top Paid charts in 6 countries by converting Apple Watch HealthKit telemetry into an instant daily readiness score—with zero subscription fatigue and zero server bills.',
@@ -932,7 +957,185 @@ Freemium with a famously effective onboarding paywall (powered by RevenueCat): l
 - **Paywall Optimization**: Integrate \`RevenueCat/purchases-ios\` to A/B test Annual vs. Lifetime pricing anchors in 1 hour.
 - **HealthKit Sync**: Write directly to \`HKQuantityType(.dietaryWater)\` and \`HKQuantityType(.dietaryCaffeine)\` so Apple Health stays the canonical source of truth.`,
   },
+  {
+    id: 'td_goodnotes6',
+    appId: 'ios_1444383602',
+    slug: 'goodnotes-6-ios-1444383602',
+    status: 'draft',
+    title: 'Goodnotes 6: Inside the #1 Grossing Productivity Engine & Why One-Time Buyers Rebelled',
+    tldrSummary:
+      'Goodnotes 6 holds #1 Top Grossing Productivity across 6 regions by dominating university PDF annotation—but its forced Goodnotes 5 -> 6 subscription migration created a massive opening for local-first one-time-purchase note apps.',
+    targetPersona:
+      'University STEM students, medical residents, and iPad Apple Pencil owners annotating 200-page lecture PDFs daily.',
+    moatType:
+      'Sub-millisecond Apple Pencil ink engine, deep folder + template marketplace ecosystem, and viral TikTok/YouTube "Study With Me" aesthetics.',
+    payReasonTags: ['Exam-Season Lock-In', 'Apple Pencil Ink Feel', 'PDF Lecture Workflow'],
+    painPoints: [
+      {
+        issue: 'Forced subscription upsell and nagging upgrade banners angered Goodnotes 5 buyers',
+        userQuoteSummary:
+          'Thousands of 1-star reviews criticize paying $9.99/yr for AI math features they never asked for while experiencing worse battery drain on iPad.',
+        indieHijackAngle:
+          'Ship a blazing-fast, zero-AI-bloat PDF & Pencil Lecture Annotator using native Apple PencilKit ($14.99 one-time) with pure iCloud Drive folder storage (no proprietary lock-in).',
+      },
+      {
+        issue: 'Proprietary sync archive makes backing up raw PDFs to Obsidian or Notion painful',
+        userQuoteSummary:
+          'Engineering and CS students complain their handwritten notes are trapped inside Goodnotes databases instead of standard markdown + annotated PDF files.',
+        indieHijackAngle:
+          'Store every notebook as an open folder of standard PDFs + sidecar SVG ink layers synced cleanly to iCloud Drive, Git, or Obsidian vaults.',
+      },
+    ],
+    techStack: {
+      framework: 'SwiftUI + PencilKit + PDFKit',
+      localStorage: 'iCloud Drive FileProvider + Local SQLite Index (GRDB.swift)',
+      keySystemApis: ['PencilKit', 'PDFKit', 'VisionKit', 'CoreSpotlight'],
+      matchedGithubRepos: ['groue/GRDB.swift', 'RevenueCat/purchases-ios', 'SFSafeSymbols/SFSafeSymbols'],
+    },
+    aiModel: 'gemini-4-hydrogen',
+    aiGeneratedAt: '2026-12-08T03:15:00Z',
+    viewCount: 0,
+    voteWorthBuilding: 0,
+    voteTooCrowded: 0,
+    voteBuildingNow: 0,
+    publishedAt: '2026-12-08',
+    markdownContent: `## 1. Willingness-to-Pay Anatomy: Why Students Pay Every Semester
+
+Goodnotes 6 sits at **#1 Top Grossing Productivity** across the US, Japan, Germany, Hong Kong, and Taiwan simultaneously. Students happily convert during the first two weeks of every semester because the app becomes their **entire academic binder**:
+
+- **Zero friction from syllabus PDF to handwritten margin notes**: Drop a 150-slide university PDF into Goodnotes and start highlighting with Apple Pencil in 2 seconds.
+- **Social proof loop**: Millions of TikTok and YouTube "iPad Study Setup" videos showcase Goodnotes templates, driving near-zero CAC organic acquisition.
+- **High switching cost**: Once a medical or engineering student stores 4 semesters of handwritten diagrams inside Goodnotes, churning mid-degree feels unthinkable.
+
+## 2. Core Loop & Paywall Architecture
+
+Freemium with a **3-notebook hard cap** on the free tier. Users experience the full ink feel during Week 1 of classes, hit the 4th course notebook limit on Monday morning, and immediately face a two-option paywall: **$9.99/year subscription** (cross-platform sync) or **$29.99 one-time Apple-only unlock**.
+
+## 3. Cross-Region Performance & Arbitrage Signals
+
+| Market | Grossing Tools Rank | Pricing | Demand Pattern |
+| :--- | :--- | :--- | :--- |
+| US | #1 | $9.99/yr or $29.99 | Back-to-school August & January surges |
+| JP | #1 | ¥1,350/yr | Massive iPad Air + Pencil university adoption |
+| DE | #1 | €10.99/yr | Strong engineering & law lecture annotation |
+| HK / TW | #1 / #1 | HK$78 / NT$320 | Highest global iPad-per-student density |
+
+<!-- AUTH_WALL_SPLIT -->
+
+## 4. 1–2 Star Pain-Point Goldmine: Indie Hijack Playbook
+
+Recent 1-star and 2-star reviews expose **two clear strategic wedges** that a focused solo developer can win without rebuilding Goodnotes' entire marketplace:
+
+1. **Battery Drain & AI Bloat Fatigue**: Students on iPad Air complain that Goodnotes 6's background AI handwriting checks heat up the iPad and drain 25% battery per 90-minute lecture.
+   - **Hijack Angle**: Market as **"The Lightweight Zero-AI Lecture PDF Annotator"** built purely on native Apple \`PencilKit\` + \`PDFKit\` with 3x lower thermal footprint and a clean $12.99 one-time price.
+2. **File Lock-In Frustration**: Technical students using Obsidian, Notion, or Zotero hate exporting PDFs manually after every class.
+   - **Hijack Angle**: Use standard local PDFs directly inside \`iCloud Drive\` (Document-based SwiftUI app) so annotated files immediately appear in macOS Finder and Obsidian vaults with zero export step.
+
+## 5. MVP Technical Blueprint & Open-Source Arsenal
+
+You do not need a custom Metal stroke rasterizer for v1—Apple's native \`PKCanvasView\` (\`PencilKit\`) gives you 120Hz ProMotion Apple Pencil latency and pressure curves for free.
+
+### Recommended Local Index Schema (GRDB.swift)
+\`\`\`sql
+CREATE TABLE annotated_pdfs (
+  file_bookmark_hash TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  folder_path TEXT NOT NULL,
+  page_count INTEGER NOT NULL,
+  ocr_fulltext TEXT DEFAULT '',
+  last_opened_at TEXT NOT NULL
+);
+\`\`\`
+
+### 3-Week Solo MVP Sprint Plan
+- **Week 1**: Build a SwiftUI \`DocumentGroup\` wrapper pairing \`PDFView\` (\`PDFKit\`) with overlaid \`PKCanvasView\` layers saved directly as PDF annotations.
+- **Week 2**: Index handwritten strokes using Apple's on-device \`VisionKit\` handwriting recognition into an FTS5 SQLite index via \`GRDB.swift\` for instant cross-notebook search.
+- **Week 3**: Ship StoreKit 2 one-time unlock ($12.99), split-screen dual-PDF review mode, and launch on \`r/iPad\`, \`r/ObsidianMD\`, and \`r/medicalschool\`.`,
+  },
+  {
+    id: 'td_procreate_pocket',
+    appId: 'ios_916366645',
+    slug: 'procreate-pocket-ios-916366645',
+    status: 'draft',
+    title: 'Procreate Pocket: Why a $5.99 Zero-Subscription Studio App Dominates Mobile Creation',
+    tldrSummary:
+      'Procreate Pocket remains a perennial Top 10 Paid app in the US and Japan by packing desktop-grade Metal painting into a $5.99 one-time purchase—proving creators aggressively reject Adobe-style subscriptions.',
+    targetPersona:
+      'Illustrators, tattoo artists, indie game spriters, and commuter sketchers who want an instant pocket canvas without an Adobe Creative Cloud plan.',
+    moatType:
+      'Proprietary Valkyrie Metal graphics engine, massive community brush ecosystem, and iconic anti-subscription brand positioning.',
+    payReasonTags: ['Anti-Adobe Positioning', '60fps Metal Engine', 'One-Time $5.99 Price'],
+    painPoints: [
+      {
+        issue: 'No true vector / SVG or pixel-art crisp grid workflow for icon & indie game creators',
+        userQuoteSummary:
+          'Designers and indie game devs leave 2-star reviews noting blurry scaling when trying to draw crisp app icons, logos, or retro pixel sprites.',
+        indieHijackAngle:
+          'Build a dedicated **$7.99 One-Time Pocket Pixel & Sprite Studio** (with real-time tilemap preview, animation onion-skinning, and Aseprite .ase export) instead of fighting Procreate in painterly illustration.',
+      },
+      {
+        issue: 'No automatic iCloud sync between iPhone Pocket and iPad canvases',
+        userQuoteSummary:
+          'Artists repeatedly complain that sketches started on the train in Procreate Pocket must be AirDropped manually to iPad.',
+        indieHijackAngle:
+          'Make seamless automatic iCloud Drive canvas sync between iPhone, iPad, and macOS the headline App Store screenshot #1.',
+      },
+    ],
+    techStack: {
+      framework: 'SwiftUI + MetalKit + CoreImage',
+      localStorage: 'iCloud Drive Document Package + Local Undo Stack',
+      keySystemApis: ['MetalKit', 'CoreImage', 'PencilKit', 'UniformTypeIdentifiers'],
+      matchedGithubRepos: ['SFSafeSymbols/SFSafeSymbols', 'sindresorhus/Defaults'],
+    },
+    aiModel: 'gemini-4-hydrogen',
+    aiGeneratedAt: '2026-12-08T03:20:00Z',
+    viewCount: 0,
+    voteWorthBuilding: 0,
+    voteTooCrowded: 0,
+    voteBuildingNow: 0,
+    publishedAt: '2026-12-08',
+    markdownContent: `## 1. Willingness-to-Pay Anatomy: The Anti-Subscription Rallying Cry
+
+Procreate Pocket commands **#7 Top Paid in the US ($5.99)** and **#8 in Japan (¥900)** with zero paid ads. Its pricing itself is a viral marketing weapon: every time Adobe raises Creative Cloud prices, artists flood social media praising Procreate's one-time purchase pledge.
+
+## 2. Core Loop & Paywall Architecture
+
+Pure **Hard Upfront Paid Gate ($5.99)**. Zero subscriptions, zero brush paywalls, zero login screen. Opening the app drops the artist directly into their gallery in under 400ms.
+
+## 3. Cross-Region Performance & Arbitrage Signals
+
+| Market | Top Paid Rank | Local Price | Signal |
+| :--- | :--- | :--- | :--- |
+| US | #7 | $5.99 | Evergreen holiday & iPhone upgrade surge |
+| JP | #8 | ¥900 | Deep manga, doujin, and character sketch culture |
+
+<!-- AUTH_WALL_SPLIT -->
+
+## 4. 1–2 Star Pain-Point Goldmine: Indie Hijack Playbook
+
+Do **not** try to out-build Procreate's general painterly brush engine as a solo developer (Difficulty \`9/10\`). Instead, hijack the **two adjacent creative workflows Procreate explicitly refuses to serve**:
+
+1. **Pixel Art & Game Sprite Animation**: Pixel artists struggle with anti-aliased brushes and lack animation timelines with sprite-sheet PNG/Aseprite export. A focused **Pocket Pixel & Isometric Studio** is a \`4/10\` solo build with passionate indie-game buyers.
+2. **Cross-Device iCloud Continuity**: Artists lose work when resetting phones because Procreate stores canvases strictly locally inside the app sandbox with no automatic iCloud sync.
+
+## 5. MVP Technical Blueprint & Open-Source Arsenal
+
+- **Crisp Nearest-Neighbor Metal Canvas**: For a pixel/sprite studio wedge, a 2D integer-grid \`MTKView\` shader with nearest-neighbor sampling takes under 400 lines of Swift + Metal—delivering locked 120fps zooming with zero memory bloat.
+- **Open Export Formats**: Export standard \`.aseprite\`, animated GIF, and JSON sprite atlases directly to iCloud Drive so artists can drop assets straight into Godot, Unity, or SwiftUI.`,
+  },
 ];
+
+export const SEED_TEARDOWNS: TeardownRecord[] = RAW_SEED_TEARDOWNS.map((td) => {
+  const storeId = td.appId.replace(/^ios_/, '');
+  const media = APP_MEDIA[storeId];
+  return {
+    ...td,
+    status: td.status ?? 'published',
+    screenshots: td.screenshots?.length ? td.screenshots : (media?.screenshots ?? []),
+    aiModel: td.aiModel ?? 'gemini-4-hydrogen',
+    aiGeneratedAt: td.aiGeneratedAt ?? `${td.publishedAt}T08:00:00Z`,
+  };
+});
 
 export const SEED_GITHUB_TOOLS: GithubTool[] = [
   {

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import {
+  estimateReadMinutes,
   isChartType,
   isCountryCode,
   splitTeardownMarkdown,
@@ -87,15 +88,18 @@ async function startServer() {
     }
   });
 
-  // 3. List all Teardowns
+  // 3. List all Published Teardowns
   app.get('/api/teardowns', (_req, res) => {
     const teardowns = radarStore.listTeardowns().map((item) => ({
       id: item.id,
       appId: item.appId,
       slug: item.slug,
+      status: item.status,
       title: item.title,
       tldrSummary: item.tldrSummary,
       payReasonTags: item.payReasonTags,
+      screenshots: item.screenshots,
+      readMinutes: estimateReadMinutes(item.markdownContent),
       viewCount: item.viewCount,
       voteWorthBuilding: item.voteWorthBuilding,
       voteTooCrowded: item.voteTooCrowded,
@@ -106,7 +110,7 @@ async function startServer() {
     res.json({ teardowns });
   });
 
-  // 4. Single Teardown Detail (server-enforced Auth Wall split!)
+  // 4. Single Published Teardown Detail (server-enforced Auth Wall split!)
   app.get('/api/teardowns/:slug', (req, res) => {
     const slug = String(req.params.slug || '').trim();
     const found = radarStore.getTeardownBySlug(slug);
@@ -141,11 +145,14 @@ async function startServer() {
         id: found.teardown.id,
         appId: found.teardown.appId,
         slug: found.teardown.slug,
+        status: found.teardown.status,
         title: found.teardown.title,
         tldrSummary: found.teardown.tldrSummary,
         targetPersona: found.teardown.targetPersona,
         moatType: found.teardown.moatType,
         payReasonTags: found.teardown.payReasonTags,
+        screenshots: found.teardown.screenshots,
+        readMinutes: estimateReadMinutes(found.teardown.markdownContent),
         groundingSources: found.teardown.groundingSources ?? [],
         viewCount: found.teardown.viewCount,
         voteWorthBuilding: found.teardown.voteWorthBuilding,
@@ -185,6 +192,7 @@ async function startServer() {
         detail,
         reviews,
         availableTools: tools,
+        initialStatus: 'published',
       });
 
       radarStore.saveGeneratedTeardown(generatedApp, teardown);
@@ -198,6 +206,159 @@ async function startServer() {
         err instanceof Error ? err.message : 'Failed to generate teardown.';
       res.status(500).json({ error: message });
     }
+  });
+
+  // 5B. Admin Authentication & Editorial Studio (Draft -> Review -> Publish)
+  const requireAdmin: express.RequestHandler = (req, res, next) => {
+    const token = extractBearerToken(req);
+    if (!radarStore.verifyAdminToken(token)) {
+      res.status(401).json({ error: 'Admin authentication required.' });
+      return;
+    }
+    next();
+  };
+
+  app.get('/api/admin/status', (req, res) => {
+    res.json(radarStore.getAdminStatus(extractBearerToken(req)));
+  });
+
+  app.post('/api/admin/bootstrap', (req, res) => {
+    try {
+      const result = radarStore.bootstrapAdmin(String(req.body?.passcode || ''));
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Admin setup failed.',
+      });
+    }
+  });
+
+  app.post('/api/admin/login', (req, res) => {
+    try {
+      const result = radarStore.loginAdmin(String(req.body?.passcode || ''));
+      res.json(result);
+    } catch (err) {
+      res.status(401).json({
+        error: err instanceof Error ? err.message : 'Invalid admin passcode.',
+      });
+    }
+  });
+
+  app.post('/api/admin/logout', (req, res) => {
+    radarStore.revokeAdminToken(extractBearerToken(req));
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/teardowns', requireAdmin, (_req, res) => {
+    res.json(radarStore.listAllTeardownsForAdmin());
+  });
+
+  app.post('/api/admin/analyze', requireAdmin, async (req, res) => {
+    const storeId = String(req.body?.storeId || '').trim();
+    const countryParam = String(req.body?.country || 'us').toLowerCase();
+    const country: CountryCode = isCountryCode(countryParam) ? countryParam : 'us';
+
+    if (!/^\d{5,15}$/.test(storeId)) {
+      res.status(400).json({
+        error: 'Please enter a valid numeric iOS App Store ID (5–15 digits, e.g. 885697368).',
+      });
+      return;
+    }
+
+    try {
+      const detail = await lookupAppleApp(storeId, country);
+      const reviews = await fetchAppleReviews(storeId, country);
+      const { tools } = radarStore.getGithubTools();
+
+      const { app: generatedApp, teardown } = await generateLiveAppTeardown({
+        detail,
+        reviews,
+        availableTools: tools,
+        initialStatus: 'draft',
+      });
+
+      radarStore.saveGeneratedTeardown(generatedApp, teardown);
+      const saved = radarStore.listAllTeardownsForAdmin().teardowns.find(
+        (t) => t.appId === generatedApp.id,
+      );
+      res.status(201).json({
+        teardown: saved ?? { ...teardown, app: generatedApp },
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'AI analysis failed.',
+      });
+    }
+  });
+
+  app.patch('/api/admin/teardowns/:id', requireAdmin, (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const updated = radarStore.updateTeardownByAdmin(id, {
+      status: req.body?.status,
+      title: req.body?.title,
+      tldrSummary: req.body?.tldrSummary,
+      targetPersona: req.body?.targetPersona,
+      moatType: req.body?.moatType,
+      payReasonTags: req.body?.payReasonTags,
+      screenshots: req.body?.screenshots,
+      markdownContent: req.body?.markdownContent,
+      soloBuildDifficulty:
+        req.body?.soloBuildDifficulty !== undefined
+          ? Number(req.body.soloBuildDifficulty)
+          : undefined,
+      estimatedMvpWeeks:
+        req.body?.estimatedMvpWeeks !== undefined
+          ? Number(req.body.estimatedMvpWeeks)
+          : undefined,
+      backendDependency: req.body?.backendDependency,
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: 'Teardown not found.' });
+      return;
+    }
+    res.json({ teardown: updated });
+  });
+
+  app.post('/api/admin/teardowns/:id/refresh-screenshots', requireAdmin, async (req, res) => {
+    const id = String(req.params.id || '').trim();
+    const existing = radarStore.getTeardownForAdminById(id);
+    if (!existing) {
+      res.status(404).json({ error: 'Teardown not found.' });
+      return;
+    }
+
+    const countryParam = String(req.body?.country || 'us').toLowerCase();
+    const country: CountryCode = isCountryCode(countryParam) ? countryParam : 'us';
+
+    try {
+      const detail = await lookupAppleApp(existing.app.storeId, country);
+      const updated = radarStore.refreshTeardownScreenshots(
+        id,
+        detail.screenshotUrls,
+        detail.iconUrl,
+      );
+      res.json({
+        teardown: updated,
+        fetchedCount: detail.screenshotUrls.length,
+      });
+    } catch (err) {
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? `Unable to fetch Apple screenshots: ${err.message}`
+            : 'Unable to fetch Apple screenshots.',
+      });
+    }
+  });
+
+  app.delete('/api/admin/teardowns/:id', requireAdmin, (req, res) => {
+    const ok = radarStore.deleteTeardownByAdmin(String(req.params.id || '').trim());
+    if (!ok) {
+      res.status(404).json({ error: 'Teardown not found.' });
+      return;
+    }
+    res.json({ ok: true });
   });
 
   // 6. Opportunity Voter (authenticated, per-user deduplicated)

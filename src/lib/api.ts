@@ -1,6 +1,8 @@
 import type {
+  AdminAuthStatus,
   AppRecord,
   AuthUser,
+  BackendDependency,
   ChartRow,
   ChartType,
   CountryCode,
@@ -10,6 +12,8 @@ import type {
   NewsletterPreference,
   PainPoint,
   TeardownComment,
+  TeardownRecord,
+  TeardownStatus,
   TechStackBlueprint,
   VoteType,
 } from '../types/radar';
@@ -27,9 +31,12 @@ export interface TeardownSummary {
   id: string;
   appId: string;
   slug: string;
+  status: TeardownStatus;
   title: string;
   tldrSummary: string;
   payReasonTags: string[];
+  screenshots: string[];
+  readMinutes: number;
   viewCount: number;
   voteWorthBuilding: number;
   voteTooCrowded: number;
@@ -49,11 +56,14 @@ export interface TeardownDetailResponse {
     id: string;
     appId: string;
     slug: string;
+    status: TeardownStatus;
     title: string;
     tldrSummary: string;
     targetPersona: string;
     moatType: string;
     payReasonTags: string[];
+    screenshots: string[];
+    readMinutes: number;
     groundingSources: GroundingSource[];
     viewCount: number;
     voteWorthBuilding: number;
@@ -67,6 +77,22 @@ export interface TeardownDetailResponse {
     painPointCount: number;
     techStack: TechStackBlueprint | null;
   };
+}
+
+export type AdminTeardownItem = TeardownRecord & { app: AppRecord };
+
+export interface AdminTeardownPatch {
+  status?: TeardownStatus;
+  title?: string;
+  tldrSummary?: string;
+  targetPersona?: string;
+  moatType?: string;
+  payReasonTags?: string[];
+  screenshots?: string[];
+  markdownContent?: string;
+  soloBuildDifficulty?: number;
+  estimatedMvpWeeks?: number;
+  backendDependency?: BackendDependency;
 }
 
 async function request<T>(
@@ -187,5 +213,80 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ email, focusCountries, onlyLocalFirstApps }),
       },
+    ),
+
+  // Admin Studio APIs
+  getAdminStatus: (adminToken?: string | null) =>
+    request<AdminAuthStatus>('/api/admin/status', {}, adminToken),
+
+  bootstrapAdmin: (passcode: string) =>
+    request<{ token: string }>('/api/admin/bootstrap', {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    }),
+
+  loginAdmin: (passcode: string) =>
+    request<{ token: string }>('/api/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    }),
+
+  logoutAdmin: (adminToken: string) =>
+    request<{ ok: boolean }>('/api/admin/logout', { method: 'POST' }, adminToken),
+
+  getAdminTeardowns: (adminToken: string) =>
+    request<{ teardowns: AdminTeardownItem[]; catalogApps: AppRecord[] }>(
+      '/api/admin/teardowns',
+      {},
+      adminToken,
+    ),
+
+  runAdminAnalysis: (
+    storeId: string,
+    country: CountryCode,
+    adminToken: string,
+  ) =>
+    request<{ teardown: AdminTeardownItem }>(
+      '/api/admin/analyze',
+      {
+        method: 'POST',
+        body: JSON.stringify({ storeId, country }),
+      },
+      adminToken,
+    ),
+
+  updateAdminTeardown: (
+    id: string,
+    patch: AdminTeardownPatch,
+    adminToken: string,
+  ) =>
+    request<{ teardown: AdminTeardownItem }>(
+      `/api/admin/teardowns/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+      adminToken,
+    ),
+
+  refreshAdminScreenshots: (
+    id: string,
+    country: CountryCode,
+    adminToken: string,
+  ) =>
+    request<{ teardown: AdminTeardownItem; fetchedCount: number }>(
+      `/api/admin/teardowns/${encodeURIComponent(id)}/refresh-screenshots`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ country }),
+      },
+      adminToken,
+    ),
+
+  deleteAdminTeardown: (id: string, adminToken: string) =>
+    request<{ ok: boolean }>(
+      `/api/admin/teardowns/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      adminToken,
     ),
 };

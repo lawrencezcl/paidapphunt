@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { APP_MEDIA } from '../src/data/appMedia';
 import {
   SEED_APPS,
   SEED_COMMENTS,
@@ -9,10 +10,12 @@ import {
   SEED_SNAPSHOT_DATE,
   SEED_TEARDOWNS,
 } from '../src/data/seedCatalog';
-import { computeArbitrageSignal } from '../src/lib/radar';
+import { computeArbitrageSignal, isPublishedTeardown, isSafeHttpUrl } from '../src/lib/radar';
 import type {
+  AdminAuthStatus,
   AppRecord,
   AuthUser,
+  BackendDependency,
   ChartRow,
   ChartType,
   CountryCode,
@@ -21,6 +24,7 @@ import type {
   NewsletterPreference,
   TeardownComment,
   TeardownRecord,
+  TeardownStatus,
   VoteType,
 } from '../src/types/radar';
 
@@ -37,6 +41,12 @@ interface StoredSession {
   expiresAt: number;
 }
 
+interface AdminSession {
+  token: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
 interface PersistentState {
   apps: AppRecord[];
   rankings: DailyRanking[];
@@ -46,6 +56,8 @@ interface PersistentState {
   users: StoredUser[];
   userVotes: Record<string, Record<string, VoteType>>; // userId -> teardownId -> voteType
   subscriptions: Record<string, NewsletterPreference>; // email -> pref
+  adminPasscodeHash?: string;
+  adminPasscodeSalt?: string;
   lastAppleSyncAt: string;
   lastGithubSyncAt: string;
 }
@@ -53,8 +65,10 @@ interface PersistentState {
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.join(DATA_DIR, 'runtime-store.json');
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
 
 const sessions = new Map<string, StoredSession>();
+const adminSessions = new Map<string, AdminSession>();
 
 function hashPassword(password: string, salt: string): string {
   return crypto.scryptSync(password, salt, 64).toString('hex');
@@ -95,12 +109,44 @@ class RadarStore {
         const raw = fs.readFileSync(STORE_PATH, 'utf-8');
         const parsed = JSON.parse(raw) as Partial<PersistentState>;
         const defaults = createInitialState();
+
+        const loadedApps = (parsed.apps?.length ? parsed.apps : defaults.apps).map((a) => {
+          const media = APP_MEDIA[a.storeId];
+          return {
+            ...a,
+            iconUrl: a.iconUrl || media?.iconUrl || '',
+            screenshots: a.screenshots?.length ? a.screenshots : (media?.screenshots ?? []),
+          };
+        });
+
+        const loadedTeardowns: TeardownRecord[] = (
+          parsed.teardowns?.length ? parsed.teardowns : defaults.teardowns
+        ).map((t): TeardownRecord => {
+          const storeId = t.appId.replace(/^ios_/, '');
+          const media = APP_MEDIA[storeId];
+          return {
+            ...t,
+            status: t.status === 'draft' || t.status === 'published' ? t.status : 'published',
+            screenshots: t.screenshots?.length ? t.screenshots : (media?.screenshots ?? []),
+            aiModel: t.aiModel ?? 'gemini-4-hydrogen',
+            aiGeneratedAt: t.aiGeneratedAt ?? `${t.publishedAt}T08:00:00Z`,
+          };
+        });
+
+        // Ensure newly added seed drafts exist if upgrading from an older runtime-store.json
+        const existingTdIds = new Set(loadedTeardowns.map((t) => t.id));
+        for (const seedTd of defaults.teardowns) {
+          if (!existingTdIds.has(seedTd.id)) {
+            loadedTeardowns.push(seedTd);
+          }
+        }
+
         return {
           ...defaults,
           ...parsed,
-          apps: parsed.apps?.length ? parsed.apps : defaults.apps,
+          apps: loadedApps,
           rankings: parsed.rankings?.length ? parsed.rankings : defaults.rankings,
-          teardowns: parsed.teardowns?.length ? parsed.teardowns : defaults.teardowns,
+          teardowns: loadedTeardowns,
           githubTools: parsed.githubTools?.length ? parsed.githubTools : defaults.githubTools,
           comments: parsed.comments ?? defaults.comments,
           users: parsed.users ?? [],
@@ -125,12 +171,48 @@ class RadarStore {
     }
   }
 
+  private syncAppTeardownFlags(): void {
+    const publishedByApp = new Map<string, TeardownRecord>();
+    for (const td of this.state.teardowns) {
+      if (isPublishedTeardown(td)) {
+        publishedByApp.set(td.appId, td);
+      }
+    }
+    this.state.apps = this.state.apps.map((app) => {
+      const pub = publishedByApp.get(app.id);
+      return {
+        ...app,
+        hasTeardown: Boolean(pub),
+        teardownSlug: pub?.slug,
+      };
+    });
+  }
+
   public getChartRows(country: CountryCode, chartType: ChartType): {
     rows: ChartRow[];
     lastSyncedAt: string;
     totalTeardowns: number;
   } {
-    const appMap = new Map(this.state.apps.map((a) => [a.id, a]));
+    const publishedByApp = new Map<string, TeardownRecord>();
+    for (const td of this.state.teardowns) {
+      if (isPublishedTeardown(td)) {
+        publishedByApp.set(td.appId, td);
+      }
+    }
+
+    const appMap = new Map<string, AppRecord>(
+      this.state.apps.map((a): [string, AppRecord] => {
+        const pub = publishedByApp.get(a.id);
+        return [
+          a.id,
+          {
+            ...a,
+            hasTeardown: Boolean(pub),
+            teardownSlug: pub?.slug,
+          },
+        ];
+      }),
+    );
 
     // Build cross-region map per app for the requested chart type
     const crossRegionMap = new Map<string, Partial<Record<CountryCode, number>>>();
@@ -162,7 +244,7 @@ class RadarStore {
     return {
       rows,
       lastSyncedAt: this.state.lastAppleSyncAt,
-      totalTeardowns: this.state.teardowns.length,
+      totalTeardowns: publishedByApp.size,
     };
   }
 
@@ -179,6 +261,7 @@ class RadarStore {
         appById.set(incoming.id, {
           ...existing,
           iconUrl: incoming.iconUrl || existing.iconUrl,
+          screenshots: incoming.screenshots.length ? incoming.screenshots : existing.screenshots,
           averageRating: incoming.averageRating || existing.averageRating,
           ratingCount: incoming.ratingCount || existing.ratingCount,
           storeUrl: incoming.storeUrl || existing.storeUrl,
@@ -216,13 +299,18 @@ class RadarStore {
   public listTeardowns(): Array<TeardownRecord & { app: AppRecord }> {
     const appMap = new Map(this.state.apps.map((a) => [a.id, a]));
     return this.state.teardowns
+      .filter((td) => isPublishedTeardown(td))
       .map((td) => {
         const app = appMap.get(td.appId);
         if (!app) return null;
-        return { ...td, app };
+        return {
+          ...td,
+          screenshots: td.screenshots.length ? td.screenshots : app.screenshots,
+          app,
+        };
       })
       .filter((item): item is TeardownRecord & { app: AppRecord } => item !== null)
-      .sort((a, b) => b.voteWorthBuilding - a.voteWorthBuilding);
+      .sort((a, b) => b.voteWorthBuilding - a.voteWorthBuilding || b.publishedAt.localeCompare(a.publishedAt));
   }
 
   public getTeardownBySlug(slug: string): {
@@ -232,7 +320,9 @@ class RadarStore {
     crossRegionPrices: DailyRanking[];
     matchedTools: GithubTool[];
   } | null {
-    const teardown = this.state.teardowns.find((t) => t.slug === slug);
+    const teardown = this.state.teardowns.find(
+      (t) => t.slug === slug && isPublishedTeardown(t),
+    );
     if (!teardown) return null;
     const app = this.state.apps.find((a) => a.id === teardown.appId);
     if (!app) return null;
@@ -257,20 +347,33 @@ class RadarStore {
         tool.matchedTeardownSlugs.includes(teardown.slug),
     );
 
-    return { teardown, app, comments, crossRegionPrices, matchedTools };
+    return {
+      teardown: {
+        ...teardown,
+        screenshots: teardown.screenshots.length ? teardown.screenshots : app.screenshots,
+      },
+      app,
+      comments,
+      crossRegionPrices,
+      matchedTools,
+    };
   }
 
   public saveGeneratedTeardown(app: AppRecord, teardown: TeardownRecord): void {
     const existingAppIdx = this.state.apps.findIndex((a) => a.id === app.id);
+    const isPub = isPublishedTeardown(teardown);
     const updatedApp: AppRecord = {
       ...app,
-      hasTeardown: true,
-      teardownSlug: teardown.slug,
+      hasTeardown: isPub,
+      teardownSlug: isPub ? teardown.slug : undefined,
     };
     if (existingAppIdx >= 0) {
+      const prev = this.state.apps[existingAppIdx];
       this.state.apps[existingAppIdx] = {
-        ...this.state.apps[existingAppIdx],
+        ...prev,
         ...updatedApp,
+        iconUrl: updatedApp.iconUrl || prev.iconUrl,
+        screenshots: updatedApp.screenshots.length ? updatedApp.screenshots : prev.screenshots,
       };
     } else {
       this.state.apps.unshift(updatedApp);
@@ -280,7 +383,15 @@ class RadarStore {
       (t) => t.appId === app.id || t.slug === teardown.slug,
     );
     if (existingTdIdx >= 0) {
-      this.state.teardowns[existingTdIdx] = teardown;
+      const prev = this.state.teardowns[existingTdIdx];
+      this.state.teardowns[existingTdIdx] = {
+        ...teardown,
+        id: prev.id,
+        viewCount: prev.viewCount,
+        voteWorthBuilding: prev.voteWorthBuilding,
+        voteTooCrowded: prev.voteTooCrowded,
+        voteBuildingNow: prev.voteBuildingNow,
+      };
     } else {
       this.state.teardowns.unshift(teardown);
     }
@@ -298,7 +409,237 @@ class RadarStore {
       }
     }
 
+    this.syncAppTeardownFlags();
     this.save();
+  }
+
+  // --- Admin Auth & Editorial Studio ---
+  private getEnvAdminPasscode(): string | null {
+    const val = process.env.ADMIN_PASSCODE?.trim();
+    return val && val.length >= 6 ? val : null;
+  }
+
+  public getAdminStatus(token: string | undefined): AdminAuthStatus {
+    const envPass = this.getEnvAdminPasscode();
+    const configured = Boolean(envPass || this.state.adminPasscodeHash);
+    return {
+      configured,
+      requiresSetup: !configured,
+      authenticated: this.verifyAdminToken(token),
+    };
+  }
+
+  public bootstrapAdmin(passcodeRaw: string): { token: string } {
+    if (this.getEnvAdminPasscode() || this.state.adminPasscodeHash) {
+      throw new Error('Admin passcode is already configured. Please sign in.');
+    }
+    const passcode = passcodeRaw.trim();
+    if (passcode.length < 6 || passcode.length > 128) {
+      throw new Error('Admin passcode must be between 6 and 128 characters.');
+    }
+    const salt = crypto.randomBytes(16).toString('hex');
+    this.state.adminPasscodeSalt = salt;
+    this.state.adminPasscodeHash = hashPassword(passcode, salt);
+    this.save();
+    return { token: this.issueAdminSession() };
+  }
+
+  public loginAdmin(passcodeRaw: string): { token: string } {
+    const passcode = passcodeRaw.trim();
+    if (!passcode) {
+      throw new Error('Passcode is required.');
+    }
+
+    const envPass = this.getEnvAdminPasscode();
+    if (envPass) {
+      const a = Buffer.from(passcode);
+      const b = Buffer.from(envPass);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        throw new Error('Invalid admin passcode.');
+      }
+      return { token: this.issueAdminSession() };
+    }
+
+    if (!this.state.adminPasscodeHash || !this.state.adminPasscodeSalt) {
+      throw new Error('Admin passcode is not set up yet.');
+    }
+
+    if (!verifyPassword(passcode, this.state.adminPasscodeSalt, this.state.adminPasscodeHash)) {
+      throw new Error('Invalid admin passcode.');
+    }
+    return { token: this.issueAdminSession() };
+  }
+
+  private issueAdminSession(): string {
+    const token = `adm_${crypto.randomBytes(32).toString('hex')}`;
+    const now = Date.now();
+    adminSessions.set(token, {
+      token,
+      createdAt: now,
+      expiresAt: now + ADMIN_SESSION_TTL_MS,
+    });
+    return token;
+  }
+
+  public verifyAdminToken(token: string | undefined): boolean {
+    if (!token) return false;
+    const session = adminSessions.get(token);
+    if (!session) return false;
+    if (session.expiresAt < Date.now()) {
+      adminSessions.delete(token);
+      return false;
+    }
+    return true;
+  }
+
+  public revokeAdminToken(token: string | undefined): void {
+    if (token) adminSessions.delete(token);
+  }
+
+  public listAllTeardownsForAdmin(): {
+    teardowns: Array<TeardownRecord & { app: AppRecord }>;
+    catalogApps: AppRecord[];
+  } {
+    const appMap = new Map(this.state.apps.map((a) => [a.id, a]));
+    const teardowns = this.state.teardowns
+      .map((td) => {
+        const app = appMap.get(td.appId);
+        if (!app) return null;
+        return {
+          ...td,
+          screenshots: td.screenshots.length ? td.screenshots : app.screenshots,
+          app,
+        };
+      })
+      .filter((item): item is TeardownRecord & { app: AppRecord } => item !== null)
+      .sort((a, b) => {
+        // Show drafts at top so admins see review queue first, then newest
+        if (a.status !== b.status) return a.status === 'draft' ? -1 : 1;
+        return (b.aiGeneratedAt ?? b.publishedAt).localeCompare(a.aiGeneratedAt ?? a.publishedAt);
+      });
+
+    return {
+      teardowns,
+      catalogApps: [...this.state.apps],
+    };
+  }
+
+  public getTeardownForAdminById(id: string): (TeardownRecord & { app: AppRecord }) | null {
+    const td = this.state.teardowns.find((t) => t.id === id);
+    if (!td) return null;
+    const app = this.state.apps.find((a) => a.id === td.appId);
+    if (!app) return null;
+    return {
+      ...td,
+      screenshots: td.screenshots.length ? td.screenshots : app.screenshots,
+      app,
+    };
+  }
+
+  public updateTeardownByAdmin(
+    id: string,
+    patch: {
+      status?: TeardownStatus;
+      title?: string;
+      tldrSummary?: string;
+      targetPersona?: string;
+      moatType?: string;
+      payReasonTags?: string[];
+      screenshots?: string[];
+      markdownContent?: string;
+      soloBuildDifficulty?: number;
+      estimatedMvpWeeks?: number;
+      backendDependency?: BackendDependency;
+    },
+  ): (TeardownRecord & { app: AppRecord }) | null {
+    const td = this.state.teardowns.find((t) => t.id === id);
+    if (!td) return null;
+    const app = this.state.apps.find((a) => a.id === td.appId);
+    if (!app) return null;
+
+    if (patch.status === 'draft' || patch.status === 'published') {
+      td.status = patch.status;
+      if (patch.status === 'published') {
+        td.publishedAt = new Date().toISOString().slice(0, 10);
+      }
+    }
+    if (typeof patch.title === 'string' && patch.title.trim()) {
+      td.title = patch.title.trim().slice(0, 240);
+    }
+    if (typeof patch.tldrSummary === 'string' && patch.tldrSummary.trim()) {
+      td.tldrSummary = patch.tldrSummary.trim().slice(0, 800);
+    }
+    if (typeof patch.targetPersona === 'string') {
+      td.targetPersona = patch.targetPersona.trim().slice(0, 600);
+    }
+    if (typeof patch.moatType === 'string') {
+      td.moatType = patch.moatType.trim().slice(0, 600);
+    }
+    if (Array.isArray(patch.payReasonTags)) {
+      td.payReasonTags = patch.payReasonTags
+        .map((t) => String(t).trim())
+        .filter(Boolean)
+        .slice(0, 6);
+    }
+    if (Array.isArray(patch.screenshots)) {
+      const cleanShots = patch.screenshots
+        .map((u) => String(u).trim())
+        .filter((u) => isSafeHttpUrl(u))
+        .slice(0, 8);
+      td.screenshots = cleanShots;
+      app.screenshots = cleanShots;
+    }
+    if (typeof patch.markdownContent === 'string' && patch.markdownContent.trim().length >= 20) {
+      td.markdownContent = patch.markdownContent.trim().slice(0, 40_000);
+    }
+    if (typeof patch.soloBuildDifficulty === 'number' && Number.isFinite(patch.soloBuildDifficulty)) {
+      app.soloBuildDifficulty = Math.min(10, Math.max(1, Math.round(patch.soloBuildDifficulty)));
+    }
+    if (typeof patch.estimatedMvpWeeks === 'number' && Number.isFinite(patch.estimatedMvpWeeks)) {
+      app.estimatedMvpWeeks = Math.min(52, Math.max(1, Math.round(patch.estimatedMvpWeeks)));
+    }
+    if (
+      patch.backendDependency === 'local_only' ||
+      patch.backendDependency === 'light_cloud' ||
+      patch.backendDependency === 'heavy_backend'
+    ) {
+      app.backendDependency = patch.backendDependency;
+    }
+
+    this.syncAppTeardownFlags();
+    this.save();
+    return { ...td, app };
+  }
+
+  public refreshTeardownScreenshots(
+    id: string,
+    screenshots: string[],
+    iconUrl?: string,
+  ): (TeardownRecord & { app: AppRecord }) | null {
+    const td = this.state.teardowns.find((t) => t.id === id);
+    if (!td) return null;
+    const app = this.state.apps.find((a) => a.id === td.appId);
+    if (!app) return null;
+
+    const clean = screenshots.filter((u) => isSafeHttpUrl(u)).slice(0, 8);
+    if (clean.length > 0) {
+      td.screenshots = clean;
+      app.screenshots = clean;
+    }
+    if (iconUrl && isSafeHttpUrl(iconUrl)) {
+      app.iconUrl = iconUrl;
+    }
+    this.save();
+    return { ...td, app };
+  }
+
+  public deleteTeardownByAdmin(id: string): boolean {
+    const idx = this.state.teardowns.findIndex((t) => t.id === id);
+    if (idx < 0) return false;
+    this.state.teardowns.splice(idx, 1);
+    this.syncAppTeardownFlags();
+    this.save();
+    return true;
   }
 
   public getGithubTools(): { tools: GithubTool[]; lastSyncedAt: string } {

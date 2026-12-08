@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AdminStudioView } from './components/AdminStudioView';
 import { AnalyzeAppModal } from './components/AnalyzeAppModal';
 import { ArsenalView } from './components/ArsenalView';
 import { AuthModal } from './components/AuthModal';
@@ -31,6 +32,9 @@ function parsePath(pathname: string): {
   if (pathname === '/digest') {
     return { route: 'digest', teardownSlug: null };
   }
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    return { route: 'admin', teardownSlug: null };
+  }
   return { route: 'radar', teardownSlug: null };
 }
 
@@ -41,9 +45,10 @@ export default function App() {
   const [locale, setLocale] = useState<Locale>('en');
   const [darkMode, setDarkMode] = useState<boolean>(false);
 
-  // Auth token kept strictly in React memory (never localStorage)
+  // Auth & admin tokens kept strictly in React memory (never localStorage)
   const [user, setUser] = useState<AuthUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [adminToken, setAdminToken] = useState<string | null>(null);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [analyzeState, setAnalyzeState] = useState<{
@@ -75,6 +80,8 @@ export default function App() {
       document.title = 'Paid App Teardown Library – PaidAppHunt';
     } else if (route === 'digest') {
       document.title = 'Weekly Paid-App Digest – PaidAppHunt';
+    } else if (route === 'admin') {
+      document.title = 'Admin Editorial Studio – PaidAppHunt';
     } else {
       document.title = 'PaidAppHunt – Global Paid iOS App Teardowns & Indie Radar';
     }
@@ -137,6 +144,12 @@ export default function App() {
             user={user}
             onOpenTeardown={(slug) => navigate(`/teardown/${slug}`)}
           />
+        ) : route === 'admin' ? (
+          <AdminStudioView
+            adminToken={adminToken}
+            onAdminTokenChange={setAdminToken}
+            onOpenPublicTeardown={(slug) => navigate(`/teardown/${slug}`)}
+          />
         ) : (
           <RadarView
             locale={locale}
@@ -186,6 +199,16 @@ export default function App() {
               className="hover:text-slate-900 dark:hover:text-white"
             >
               Arsenal
+            </a>
+            <a
+              href="/admin"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/admin');
+              }}
+              className="hover:text-slate-900 dark:hover:text-white"
+            >
+              Admin
             </a>
             <a
               href="/sitemap.xml"

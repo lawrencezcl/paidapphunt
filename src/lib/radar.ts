@@ -197,3 +197,75 @@ export function formatFileSize(bytes: number): string {
   const mb = bytes / (1024 * 1024);
   return `${mb.toFixed(1)} MB`;
 }
+
+export function estimateReadMinutes(markdown: string): number {
+  const cleaned = markdown.replace(/<!--[\s\S]*?-->/g, ' ').trim();
+  if (!cleaned) return 1;
+  const words = cleaned.split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.ceil(words / 210));
+}
+
+export function isPublishedTeardown(teardown: {
+  status?: 'draft' | 'published';
+}): boolean {
+  return teardown.status === 'published';
+}
+
+export function extractMarkdownHeadings(
+  markdown: string,
+): Array<{ id: string; text: string }> {
+  const lines = markdown.split(/\r?\n/);
+  const headings: Array<{ id: string; text: string }> = [];
+  for (const line of lines) {
+    const match = line.match(/^##\s+(.+)$/);
+    if (!match) continue;
+    const text = match[1].trim();
+    const id = text
+      .toLowerCase()
+      .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    headings.push({ id: id || `section-${headings.length + 1}`, text });
+  }
+  return headings;
+}
+
+export type RadarPresetId = 'weekend_solo' | 'rising_teardowns' | 'upfront_gems';
+
+export function applyRadarPreset(
+  current: RadarFilters,
+  preset: RadarPresetId,
+): RadarFilters {
+  const base: RadarFilters = {
+    ...current,
+    localOnly: false,
+    maxDifficulty: null,
+    monetization: 'all',
+    onlyRisingOrNew: false,
+    onlyWithTeardown: false,
+    searchQuery: '',
+    sortBy: 'rank',
+  };
+
+  if (preset === 'weekend_solo') {
+    return {
+      ...base,
+      localOnly: true,
+      maxDifficulty: 4,
+      sortBy: 'difficulty',
+    };
+  }
+  if (preset === 'rising_teardowns') {
+    return {
+      ...base,
+      onlyRisingOrNew: true,
+      onlyWithTeardown: true,
+      sortBy: 'delta',
+    };
+  }
+  return {
+    ...base,
+    monetization: 'paid_upfront',
+    onlyWithTeardown: true,
+    sortBy: 'rating',
+  };
+}

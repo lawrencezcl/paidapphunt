@@ -2,9 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AUTH_WALL_MARKER,
+  applyRadarPreset,
   computeArbitrageSignal,
+  estimateReadMinutes,
+  extractMarkdownHeadings,
   filterChartRows,
   formatRankDelta,
+  isPublishedTeardown,
   isSafeHttpUrl,
   slugifyAppName,
   splitTeardownMarkdown,
@@ -33,6 +37,7 @@ const mockRows: ChartRow[] = [
       developer: 'Tantsissa',
       iconUrl: '',
       iconAccent: '#1d4ed8',
+      screenshots: [],
       storeUrl: 'https://apps.apple.com/us/app/id1164801111',
       primaryGenre: 'Health & Fitness',
       averageRating: 4.8,
@@ -69,6 +74,7 @@ const mockRows: ChartRow[] = [
       developer: 'Cultured Code',
       iconUrl: '',
       iconAccent: '#2563eb',
+      screenshots: [],
       storeUrl: 'https://apps.apple.com/us/app/id904237743',
       primaryGenre: 'Productivity',
       averageRating: 4.9,
@@ -166,4 +172,30 @@ test('isSafeHttpUrl rejects javascript and data schemes', () => {
   assert.equal(isSafeHttpUrl('https://github.com/groue/GRDB.swift'), true);
   assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
   assert.equal(isSafeHttpUrl('data:text/html,<script>alert(1)</script>'), false);
+});
+
+test('estimateReadMinutes calculates reading time cleanly', () => {
+  const words = Array.from({ length: 420 }, () => 'word').join(' ');
+  assert.equal(estimateReadMinutes(words), 2);
+  assert.equal(estimateReadMinutes(''), 1);
+});
+
+test('extractMarkdownHeadings extracts H2 sections for sticky TOC', () => {
+  const md = '## 1. Willingness-to-Pay\nBody\n### Sub\n## 2. Core Loop';
+  const headings = extractMarkdownHeadings(md);
+  assert.equal(headings.length, 2);
+  assert.equal(headings[0].text, '1. Willingness-to-Pay');
+  assert.equal(headings[1].id, '2-core-loop');
+});
+
+test('isPublishedTeardown gates draft teardowns from public views', () => {
+  assert.equal(isPublishedTeardown({ status: 'published' }), true);
+  assert.equal(isPublishedTeardown({ status: 'draft' }), false);
+});
+
+test('applyRadarPreset configures weekend_solo filters accurately', () => {
+  const next = applyRadarPreset(baseFilters, 'weekend_solo');
+  assert.equal(next.localOnly, true);
+  assert.equal(next.maxDifficulty, 4);
+  assert.equal(next.sortBy, 'difficulty');
 });

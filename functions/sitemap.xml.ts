@@ -1,4 +1,5 @@
 import { SEED_TEARDOWNS } from '../src/data/seedCatalog';
+import { isPublishedTeardown } from '../src/lib/radar';
 
 export async function onRequest(): Promise<Response> {
   const baseUrl = 'https://paidapphunt.icu';
@@ -7,7 +8,9 @@ export async function onRequest(): Promise<Response> {
     `${baseUrl}/teardowns`,
     `${baseUrl}/arsenal`,
     `${baseUrl}/digest`,
-    ...SEED_TEARDOWNS.map((t) => `${baseUrl}/teardown/${t.slug}`),
+    ...SEED_TEARDOWNS.filter(isPublishedTeardown).map(
+      (t) => `${baseUrl}/teardown/${t.slug}`,
+    ),
   ];
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>

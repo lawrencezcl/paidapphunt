@@ -1,24 +1,44 @@
 import {
   ArrowLeft,
+  Check,
+  Clock,
   ExternalLink,
+  Link2,
+  List,
   Loader2,
   Lock,
   MessageSquare,
   Send,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { api, type TeardownDetailResponse } from '../lib/api';
 import { COPY, type Locale } from '../lib/i18n';
 import {
   COUNTRY_META,
+  extractMarkdownHeadings,
   formatCompactNumber,
   formatFileSize,
   isSafeHttpUrl,
 } from '../lib/radar';
 import type { AuthUser, VoteType } from '../types/radar';
 import { AppIcon } from './AppIcon';
+import { ScreenshotGallery } from './ScreenshotGallery';
+
+function headingSlug(node: ReactNode): string {
+  const raw =
+    typeof node === 'string'
+      ? node
+      : Array.isArray(node)
+        ? node.map((c) => (typeof c === 'string' ? c : '')).join('')
+        : '';
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '')
+    .slice(0, 48);
+}
 
 interface TeardownDetailViewProps {
   slug: string;
@@ -48,6 +68,8 @@ export function TeardownDetailView({
   const [commentBody, setCommentBody] = useState('');
   const [commentSubmitting, setCommentSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [readProgress, setReadProgress] = useState(0);
 
   const loadTeardown = useCallback(() => {
     setLoading(true);
@@ -70,6 +92,40 @@ export function TeardownDetailView({
   useEffect(() => {
     loadTeardown();
   }, [loadTeardown]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const scrollable =
+        document.documentElement.scrollHeight - window.innerHeight;
+      if (scrollable <= 0) {
+        setReadProgress(0);
+        return;
+      }
+      setReadProgress(Math.min(100, Math.max(0, (window.scrollY / scrollable) * 100)));
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [data]);
+
+  const tocHeadings = useMemo(() => {
+    if (!data) return [];
+    const combined = [
+      data.teardown.publicMarkdown,
+      data.teardown.gatedMarkdown ?? '',
+    ].join('\n\n');
+    return extractMarkdownHeadings(combined);
+  }, [data]);
+
+  const handleCopyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // Ignore if clipboard permission denied
+    }
+  };
 
   const handleVote = async (voteType: VoteType) => {
     if (!data) return;
@@ -165,23 +221,54 @@ export function TeardownDetailView({
 
   return (
     <div className="space-y-8">
-      {/* Breadcrumb */}
-      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+      {/* Ultra-thin Top Reading Progress Bar */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-16 z-20 h-0.5 bg-transparent"
+      >
+        <div
+          className="h-full bg-blue-600 transition-[width] duration-150 dark:bg-blue-400"
+          style={{ width: `${readProgress}%` }}
+        />
+      </div>
+
+      {/* Breadcrumb + Copy Link */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 font-medium text-slate-700 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            {t.backToRadar}
+          </button>
+          <span aria-hidden="true">/</span>
+          <span>Teardown</span>
+          <span aria-hidden="true">/</span>
+          <span className="truncate font-medium text-slate-900 dark:text-slate-200">
+            {app.name}
+          </span>
+        </nav>
+
         <button
           type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 font-medium text-slate-700 hover:text-blue-600 dark:text-slate-300 dark:hover:text-blue-400"
+          onClick={handleCopyShareLink}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-500 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {t.backToRadar}
+          {copiedLink ? (
+            <>
+              <Check className="h-3.5 w-3.5 text-emerald-600" />
+              Link Copied
+            </>
+          ) : (
+            <>
+              <Link2 className="h-3.5 w-3.5" />
+              Share Report
+            </>
+          )}
         </button>
-        <span aria-hidden="true">/</span>
-        <span>Teardown</span>
-        <span aria-hidden="true">/</span>
-        <span className="truncate font-medium text-slate-900 dark:text-slate-200">
-          {app.name}
-        </span>
-      </nav>
+      </div>
 
       {/* Main 2-column Editorial Layout */}
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
@@ -196,10 +283,19 @@ export function TeardownDetailView({
                 size="lg"
               />
               <div className="min-w-0 space-y-1">
-                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  {app.developer} · {app.primaryGenre} · ID{' '}
-                  <span className="font-mono">{app.storeId}</span> · Published{' '}
-                  <span className="font-mono">{teardown.publishedAt}</span>
+                <p className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <span>{app.developer}</span>
+                  <span>·</span>
+                  <span>{app.primaryGenre}</span>
+                  <span>·</span>
+                  <span>
+                    ID <span className="font-mono">{app.storeId}</span>
+                  </span>
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                    <Clock className="h-3 w-3" />
+                    {teardown.readMinutes || 4} min read
+                  </span>
                 </p>
                 <h1 className="text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl dark:text-white">
                   {teardown.title}
@@ -223,9 +319,29 @@ export function TeardownDetailView({
             </div>
           </header>
 
+          {/* Official Apple App Store Screenshots Gallery + Lightbox */}
+          <ScreenshotGallery
+            appName={app.name}
+            screenshots={teardown.screenshots ?? app.screenshots ?? []}
+          />
+
           {/* Public Sections 1–3 (SEO Indexable) */}
           <div className="teardown-prose text-slate-800 dark:text-slate-200">
-            <Markdown remarkPlugins={[remarkGfm]} skipHtml>
+            <Markdown
+              remarkPlugins={[remarkGfm]}
+              skipHtml
+              components={{
+                h2: ({ children, ...props }) => (
+                  <h2
+                    id={headingSlug(children)}
+                    className="scroll-mt-24"
+                    {...props}
+                  >
+                    {children}
+                  </h2>
+                ),
+              }}
+            >
               {teardown.publicMarkdown}
             </Markdown>
           </div>
@@ -266,7 +382,21 @@ export function TeardownDetailView({
             <div className="space-y-8">
               {teardown.gatedMarkdown && (
                 <div className="teardown-prose text-slate-800 dark:text-slate-200">
-                  <Markdown remarkPlugins={[remarkGfm]} skipHtml>
+                  <Markdown
+                    remarkPlugins={[remarkGfm]}
+                    skipHtml
+                    components={{
+                      h2: ({ children, ...props }) => (
+                        <h2
+                          id={headingSlug(children)}
+                          className="scroll-mt-24"
+                          {...props}
+                        >
+                          {children}
+                        </h2>
+                      ),
+                    }}
+                  >
                     {teardown.gatedMarkdown}
                   </Markdown>
                 </div>
@@ -539,8 +669,32 @@ export function TeardownDetailView({
           </section>
         </article>
 
-        {/* Right Sticky Commercial Snapshot Sidebar */}
-        <aside className="lg:col-span-4 space-y-6">
+        {/* Right Sticky Commercial Snapshot & TOC Sidebar */}
+        <aside className="lg:col-span-4 space-y-6 lg:sticky lg:top-24 lg:self-start">
+          {tocHeadings.length > 0 && (
+            <nav
+              aria-label="Teardown sections"
+              className="rounded-xl border border-slate-200 bg-white p-5 space-y-3 dark:border-slate-800 dark:bg-slate-900"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <List className="h-3.5 w-3.5" />
+                In This Teardown
+              </div>
+              <ol className="space-y-2 text-xs">
+                {tocHeadings.map((h) => (
+                  <li key={h.id}>
+                    <a
+                      href={`#${h.id}`}
+                      className="block leading-snug text-slate-600 transition-colors hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
+                    >
+                      {h.text}
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          )}
+
           <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4 dark:border-slate-800 dark:bg-slate-900">
             <h2 className="text-sm font-bold text-slate-950 dark:text-white">
               Commercial &amp; Build Snapshot

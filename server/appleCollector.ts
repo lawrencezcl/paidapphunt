@@ -16,6 +16,7 @@ export interface AppleAppDetail {
   name: string;
   developer: string;
   iconUrl: string;
+  screenshotUrls: string[];
   storeUrl: string;
   primaryGenre: string;
   averageRating: number;
@@ -173,10 +174,16 @@ export async function fetchLiveAppleChart(
         name: item.name,
         developer: item.artistName,
         iconUrl:
+          (typeof lookup?.artworkUrl512 === 'string' && lookup.artworkUrl512) ||
           (typeof lookup?.artworkUrl100 === 'string' && lookup.artworkUrl100) ||
           item.artworkUrl100 ||
           '',
         iconAccent: accentForId(item.id),
+        screenshots: Array.isArray(lookup?.screenshotUrls)
+          ? (lookup.screenshotUrls as unknown[])
+              .filter((u): u is string => typeof u === 'string' && u.startsWith('http'))
+              .slice(0, 6)
+          : [],
         storeUrl:
           (typeof lookup?.trackViewUrl === 'string' && lookup.trackViewUrl) ||
           item.url ||
@@ -265,6 +272,7 @@ export async function fetchLiveAppleChart(
       developer,
       iconUrl,
       iconAccent: accentForId(storeId),
+      screenshots: [],
       storeUrl: linkHref || `https://apps.apple.com/${country}/app/id${storeId}`,
       primaryGenre: genre,
       averageRating: 4.7,
@@ -326,6 +334,11 @@ export async function lookupAppleApp(
     name: String(item.trackName ?? `App ${storeId}`),
     developer: String(item.artistName ?? 'Unknown Developer'),
     iconUrl: String(item.artworkUrl512 ?? item.artworkUrl100 ?? ''),
+    screenshotUrls: Array.isArray(item.screenshotUrls)
+      ? (item.screenshotUrls as unknown[])
+          .filter((u): u is string => typeof u === 'string' && u.startsWith('http'))
+          .slice(0, 6)
+      : [],
     storeUrl: String(
       item.trackViewUrl ?? `https://apps.apple.com/${country}/app/id${storeId}`,
     ),
