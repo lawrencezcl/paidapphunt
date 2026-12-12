@@ -69,6 +69,9 @@ test('injectSeoIntoHtml escapes closing script tags and rewrites SEO markers cle
   const out = injectSeoIntoHtml(template, meta, '<main>Preview</main>');
   assert.ok(out.includes('<title>Safe &lt;Title&gt; &quot;Quoted&quot; &amp; More</title>'));
   assert.ok(!out.includes('</script><script>alert(1)'));
-  assert.ok(out.includes('<noscript><main>Preview</main></noscript>'));
+  // Body copy is injected as a visible article after #root (not noscript-wrapped)
+  // so crawlers and AI agents read it in the initial HTML.
+  assert.ok(out.includes('<div id="root"></div>\n    <main>Preview</main>'));
+  assert.ok(!out.includes('<noscript>'));
   assert.ok(!serializeJsonLd(meta.jsonLd).includes('</script>'));
 });

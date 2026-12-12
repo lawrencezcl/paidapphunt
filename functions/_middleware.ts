@@ -1,19 +1,24 @@
 import { FULL_CATALOG } from '../src/data/catalogLoader';
 import { SEED_TEARDOWNS } from '../src/data/seedCatalog';
 import { SEED_CASE_STUDIES } from '../src/data/seedCaseStudies';
-import { isPublishedTeardown, splitTeardownMarkdown } from '../src/lib/radar';
+import { isCountryCode, isPublishedTeardown } from '../src/lib/radar';
 import {
   buildCaseStudySeo,
   buildStaticRouteSeo,
   buildTeardownSeo,
   DEFAULT_SITE_URL,
-  escapeHtmlAttr,
   injectSeoIntoHtml,
 } from '../src/lib/seo';
 import {
   enrichEditorialTeardown,
   synthesizeDetailedTeardown,
 } from '../src/lib/teardownSynthesizer';
+import {
+  buildCaseArticle,
+  buildMarketPageDocument,
+  buildStaticArticle,
+  buildTeardownArticle,
+} from '../src/lib/staticContent';
 
 interface PagesMiddlewareContext {
   request: Request;
@@ -29,6 +34,7 @@ function shouldSkipSeoRewrite(pathname: string, method: string): boolean {
     pathname.startsWith('/api/') ||
     pathname === '/sitemap.xml' ||
     pathname === '/robots.txt' ||
+    pathname === '/llms.txt' ||
     pathname.startsWith('/assets/') ||
     STATIC_EXT_RE.test(pathname)
   ) {
@@ -37,10 +43,32 @@ function shouldSkipSeoRewrite(pathname: string, method: string): boolean {
   return false;
 }
 
+const htmlHeaders = (extra?: Record<string, string>): Headers => {
+  const headers = new Headers();
+  headers.set('content-type', 'text/html; charset=utf-8');
+  headers.set('cache-control', 'public, max-age=300, s-maxage=3600');
+  for (const [key, value] of Object.entries(extra ?? {})) {
+    headers.set(key, value);
+  }
+  return headers;
+};
+
 export async function onRequest(context: PagesMiddlewareContext): Promise<Response> {
   const url = new URL(context.request.url);
   if (shouldSkipSeoRewrite(url.pathname, context.request.method)) {
     return context.next();
+  }
+  const pathname = url.pathname;
+
+  // Static market hub pages (fully server-rendered, no SPA dependency).
+  if (pathname.startsWith('/market/')) {
+    const country = pathname.slice('/market/'.length).replace(/\/+$/, '').toLowerCase();
+    if (isCountryCode(country)) {
+      return new Response(buildMarketPageDocument(country, DEFAULT_SITE_URL), {
+        status: 200,
+        headers: htmlHeaders(),
+      });
+    }
   }
 
   const response = await context.next();
@@ -50,7 +78,6 @@ export async function onRequest(context: PagesMiddlewareContext): Promise<Respon
   }
 
   const html = await response.text();
-  const pathname = url.pathname;
 
   if (pathname.startsWith('/teardown/')) {
     const slug = decodeURIComponent(pathname.slice('/teardown/'.length)).replace(
@@ -74,38 +101,31 @@ export async function onRequest(context: PagesMiddlewareContext): Promise<Respon
         appRankings.find((r) => r.price > 0);
 
       const seo = buildTeardownSeo(app, teardown, usRank?.price, DEFAULT_SITE_URL);
-      const { publicMarkdown } = splitTeardownMarkdown(teardown.markdownContent);
-      const noscriptHtml = `<main style="max-width:760px;margin:2rem auto;padding:1rem;font-family:system-ui,sans-serif"><h1>${escapeHtmlAttr(teardown.title)}</h1><p>${escapeHtmlAttr(teardown.tldrSummary)}</p><p>${escapeHtmlAttr(app.developer)} · ${escapeHtmlAttr(app.primaryGenre)} · ${app.platform === 'android' ? 'Android' : 'iOS'}</p><pre style="white-space:pre-wrap;font-family:inherit">${escapeHtmlAttr(publicMarkdown.slice(0, 2400))}</pre></main>`;
+      const articleHtml = buildTeardownArticle(app, teardown, usRank?.price);
 
-      const rewritten = injectSeoIntoHtml(html, seo, noscriptHtml);
-      const headers = new Headers(response.headers);
-      headers.set('content-type', 'text/html; charset=utf-8');
-      headers.set('cache-control', 'public, max-age=300, s-maxage=3600');
-      return new Response(rewritten, { status: 200, headers });
+      const rewritten = injectSeoIntoHtml(html, seo, articleHtml);
+      return new Response(rewritten, { status: 200, headers: htmlHeaders() });
     }
   } else if (pathname.startsWith('/cases/')) {
     const slug = decodeURIComponent(pathname.slice('/cases/'.length)).replace(/\/+$/, '');
     const foundCase = SEED_CASE_STUDIES.find((c) => c.slug === slug);
     if (foundCase) {
       const seo = buildCaseStudySeo(foundCase, DEFAULT_SITE_URL);
-      const noscriptHtml = `<main style="max-width:760px;margin:2rem auto;padding:1rem;font-family:system-ui,sans-serif"><h1>${escapeHtmlAttr(foundCase.title)}</h1><p>${escapeHtmlAttr(foundCase.summary)}</p><p>${escapeHtmlAttr(foundCase.founderName)} · ${escapeHtmlAttr(foundCase.productName)} · ${escapeHtmlAttr(foundCase.revenueLabel)}</p></main>`;
-      const rewritten = injectSeoIntoHtml(html, seo, noscriptHtml);
-      const headers = new Headers(response.headers);
-      headers.set('content-type', 'text/html; charset=utf-8');
-      headers.set('cache-control', 'public, max-age=300, s-maxage=3600');
-      return new Response(rewritten, { status: 200, headers });
+      const articleHtml = buildCaseArticle(foundCase);
+      const rewritten = injectSeoIntoHtml(html, seo, articleHtml);
+      return new Response(rewritten, { status: 200, headers: htmlHeaders() });
     }
   }
 
   const seo = buildStaticRouteSeo(pathname, DEFAULT_SITE_URL);
-  const rewritten = injectSeoIntoHtml(html, seo);
-  const headers = new Headers(response.headers);
-  headers.set('content-type', 'text/html; charset=utf-8');
+
+  // Crawler-visible body copy for the high-authority index routes.
+  const rewritten = injectSeoIntoHtml(html, seo, buildStaticArticle(pathname));
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
-    headers.set('x-robots-tag', 'noindex, nofollow');
-    headers.set('cache-control', 'no-store');
-  } else {
-    headers.set('cache-control', 'public, max-age=300, s-maxage=3600');
+    return new Response(rewritten, {
+      status: response.status,
+      headers: htmlHeaders({ 'x-robots-tag': 'noindex, nofollow', 'cache-control': 'no-store' }),
+    });
   }
-  return new Response(rewritten, { status: response.status, headers });
+  return new Response(rewritten, { status: response.status, headers: htmlHeaders() });
 }

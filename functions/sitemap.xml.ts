@@ -1,6 +1,7 @@
 import { FULL_CATALOG } from '../src/data/catalogLoader';
 import { SEED_TEARDOWNS } from '../src/data/seedCatalog';
 import { SEED_CASE_STUDIES } from '../src/data/seedCaseStudies';
+import { ALLOWED_COUNTRIES } from '../src/lib/radar';
 import { DEFAULT_SITE_URL } from '../src/lib/seo';
 
 function escapeXml(value: string): string {
@@ -24,6 +25,12 @@ export async function onRequest(): Promise<Response> {
     { loc: `${baseUrl}/cases`, priority: '0.9', changefreq: 'hourly' },
     { loc: `${baseUrl}/arsenal`, priority: '0.8', changefreq: 'weekly' },
     { loc: `${baseUrl}/digest`, priority: '0.8', changefreq: 'weekly' },
+    // Market hub pages (index role in the hub-and-spoke link structure)
+    ...ALLOWED_COUNTRIES.map((country) => ({
+      loc: `${baseUrl}/market/${country}`,
+      priority: '0.8',
+      changefreq: 'daily',
+    })),
     ...SEED_CASE_STUDIES.map((c) => ({
       loc: `${baseUrl}/cases/${encodeURIComponent(c.slug)}`,
       priority: '0.85',

@@ -16,6 +16,12 @@ import {
   DEFAULT_SITE_URL,
   injectSeoIntoHtml,
 } from './src/lib/seo';
+import {
+  buildCaseArticle,
+  buildMarketPageDocument,
+  buildStaticArticle,
+  buildTeardownArticle,
+} from './src/lib/staticContent';
 import { CASE_BATCH_SIZE, normalizeCaseStudyInput } from './src/lib/caseStudies';
 import type {
   CaseStudyMonetization,
@@ -977,6 +983,13 @@ ${entries
     const siteOrigin = (process.env.APP_URL || DEFAULT_SITE_URL).replace(/\/+$/, '');
     app.get('/{*splat}', (req, res) => {
       const pathname = req.path || '/';
+      if (pathname.startsWith('/market/')) {
+        const country = pathname.slice('/market/'.length).replace(/\/+$/, '').toLowerCase();
+        if (isCountryCode(country)) {
+          res.type('text/html').send(buildMarketPageDocument(country, siteOrigin));
+          return;
+        }
+      }
       if (pathname.startsWith('/teardown/')) {
         const slug = decodeURIComponent(pathname.slice('/teardown/'.length)).replace(
           /\/+$/,
@@ -988,7 +1001,8 @@ ${entries
             found.crossRegionPrices.find((r) => r.country === 'us' && r.price > 0)
               ?.price ?? found.crossRegionPrices.find((r) => r.price > 0)?.price;
           const seo = buildTeardownSeo(found.app, found.teardown, usPrice, siteOrigin);
-          res.type('text/html').send(injectSeoIntoHtml(templateHtml, seo));
+          const articleHtml = buildTeardownArticle(found.app, found.teardown, usPrice);
+          res.type('text/html').send(injectSeoIntoHtml(templateHtml, seo, articleHtml));
           return;
         }
       } else if (pathname.startsWith('/cases/')) {
@@ -996,7 +1010,8 @@ ${entries
         const foundCase = radarStore.getCaseStudyBySlug(slug);
         if (foundCase) {
           const seo = buildCaseStudySeo(foundCase.item, siteOrigin);
-          res.type('text/html').send(injectSeoIntoHtml(templateHtml, seo));
+          const articleHtml = buildCaseArticle(foundCase.item);
+          res.type('text/html').send(injectSeoIntoHtml(templateHtml, seo, articleHtml));
           return;
         }
       }
@@ -1004,7 +1019,7 @@ ${entries
       if (pathname === '/admin' || pathname.startsWith('/admin/')) {
         res.set('X-Robots-Tag', 'noindex, nofollow');
       }
-      res.type('text/html').send(injectSeoIntoHtml(templateHtml, seo));
+      res.type('text/html').send(injectSeoIntoHtml(templateHtml, seo, buildStaticArticle(pathname)));
     });
   }
 

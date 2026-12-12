@@ -516,12 +516,17 @@ export function buildCaseStudySeo(
 
 /**
  * Rewrites <head> SEO tags & JSON-LD inside an HTML document on the server/edge,
- * optionally injecting a crawler-readable <noscript> preview inside #root.
+ * optionally injecting a crawler-readable static <article> after #root.
+ *
+ * The article is intentionally NOT wrapped in <noscript>: Googlebot may treat
+ * noscript-only copy as hidden text after JS rendering, and AI crawlers that
+ * skip rendering need the body present in the initial HTML. It renders as a
+ * visible "static site copy" block below the SPA instead.
  */
 export function injectSeoIntoHtml(
   html: string,
   meta: RouteSeoMetadata,
-  noscriptHtml?: string,
+  bodyHtml?: string,
 ): string {
   const escTitle = escapeHtmlAttr(meta.title);
   const escDesc = escapeHtmlAttr(meta.description);
@@ -566,10 +571,10 @@ export function injectSeoIntoHtml(
       )
     : html.replace('</head>', `    ${seoBlock}\n  </head>`);
 
-  if (noscriptHtml) {
+  if (bodyHtml) {
     result = result.replace(
       '<div id="root"></div>',
-      `<div id="root"></div>\n    <noscript>${noscriptHtml}</noscript>`,
+      `<div id="root"></div>\n    ${bodyHtml}`,
     );
   }
 

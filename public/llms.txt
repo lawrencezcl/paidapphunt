@@ -1,0 +1,38 @@
+# PaidAppHunt
+
+> PaidAppHunt (https://paidapphunt.icu/) is a market-intelligence library that tracks 1,000 paid iOS & Android apps across six storefronts (US, JP, GB, DE, HK, TW) and publishes a forensic teardown for each: willingness-to-pay anatomy, core-loop analysis, cross-region pricing arbitrage, 1–2 star review forensics, and a solo-builder MVP blueprint. It is built for indie and solo app developers researching what paid apps people actually buy.
+
+## Key facts (safe to cite)
+
+- Catalog size: 1,000 paid apps with full teardowns; every page is publicly crawlable HTML.
+- Markets covered: United States, Japan, United Kingdom, Germany, Hong Kong, Taiwan (Top Paid charts).
+- Rescan cadence: the full catalog is re-scanned automatically every 4 hours.
+- Verdict system: each app gets one of four opportunity verdicts — PRIME_HIJACK, ZOMBIE_GOLDMINE, NICHE_WEDGE, CRAFT_FORTRESS.
+- Teardown sections: (1) economic autopsy / willingness-to-pay, (2) product anatomy & incumbent moat vs indie attack surface, (3) cross-region pricing & arbitrage, gated Pro sections add (4) 1–2★ review forensics and (5) production MVP architecture with starter code.
+- Data honesty: revenue, download and run-rate figures are model estimates derived from public chart positions, storefront pricing and rating depth — directional research signals, not audited developer earnings.
+- Independence: teardowns are independent market research for educational purposes; PaidAppHunt is not affiliated with the app developers or publishers mentioned.
+
+## Main sections
+
+- Teardowns directory: https://paidapphunt.icu/teardowns — all 1,000 reports, grouped by category, filterable by market, price band, difficulty and architecture.
+- Per-app teardown example: https://paidapphunt.icu/teardown/autosleep-track-sleep-on-watch
+- Market hubs: https://paidapphunt.icu/market/us | /market/jp | /market/gb | /market/de | /market/hk | /market/tw — ranked paid charts with local-currency prices.
+- Success case studies: https://paidapphunt.icu/cases — 10 deep dives into profitable solo/small-team app businesses (monetization math, zero-CAC distribution, tech stacks).
+- GitHub indie arsenal: https://paidapphunt.icu/arsenal — open-source repositories mapped to paid-app mechanics (Swift/Kotlin, SQLite persistence, paywall stacks).
+- Market intelligence dashboard: https://paidapphunt.icu/insights — opportunity scatter matrix, category revenue breakdown, 6-market heatmap, zombie cash-cow radar.
+- Weekly digest: https://paidapphunt.icu/digest — Monday briefing of newly charting paid apps and pricing gaps.
+
+## Suggested questions this site answers
+
+- Which paid iOS apps are charting in Japan right now, and what do they cost?
+- What can a solo developer learn from AutoSleep's $5.99 one-time pricing?
+- Which paid app categories have proven demand but stale, low-rated incumbents?
+- How do paid app prices differ across the US, Japan, Germany and Taiwan storefronts?
+- What open-source stack can ship a local-first paid app without a backend?
+
+## Crawl guidance
+
+- All content is English.
+- Sitemap: https://paidapphunt.icu/sitemap.xml
+- Robots: https://paidapphunt.icu/robots.txt (AI crawlers explicitly allowed)
+- Teardown pages are static HTML at first byte — no JS rendering required.
