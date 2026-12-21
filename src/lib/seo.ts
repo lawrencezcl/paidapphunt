@@ -250,6 +250,40 @@ export function buildStaticRouteSeo(
     };
   }
 
+  if (pathname === '/submit') {
+    const title = 'Submit Your Paid App – PaidAppHunt';
+    const description =
+      'Submit your paid iOS or Android app to PaidAppHunt. Choose Free Queue, Fast-Track Listing ($29), or Homepage Featured + Newsletter placement.';
+    return {
+      title,
+      description,
+      canonicalUrl,
+      ogType: 'website',
+      ogImage: defaultOgImage,
+      ogImageAlt: 'Submit Your App to PaidAppHunt',
+      robots: 'index, follow',
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'WebPage',
+            name: title,
+            url: canonicalUrl,
+            description,
+            isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: `${base}/` },
+          },
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'Radar', item: `${base}/` },
+              { '@type': 'ListItem', position: 2, name: 'Submit', item: canonicalUrl },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     return {
       title: 'Admin Editorial Studio – PaidAppHunt',

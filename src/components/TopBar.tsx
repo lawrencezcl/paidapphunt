@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { COPY, type Locale } from '../lib/i18n';
 import type { AuthUser } from '../types/radar';
 
-export type ActiveRoute = 'radar' | 'insights' | 'teardowns' | 'cases' | 'arsenal' | 'digest' | 'admin';
+export type ActiveRoute = 'radar' | 'insights' | 'teardowns' | 'cases' | 'arsenal' | 'digest' | 'submit' | 'admin';
 
 interface TopBarProps {
   activeRoute: ActiveRoute;
@@ -31,6 +31,7 @@ export function TopBar({
     { id: 'teardowns', label: t.navTeardowns, path: '/teardowns' },
     { id: 'cases', label: t.navCases, path: '/cases' },
     { id: 'arsenal', label: t.navArsenal, path: '/arsenal' },
+    { id: 'submit', label: 'Submit', path: '/submit' },
     { id: 'admin', label: t.navAdmin, path: '/admin' },
   ];
 

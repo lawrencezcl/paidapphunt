@@ -13,6 +13,7 @@ import { RadarView } from './components/RadarView';
 import { TeardownDetailView } from './components/TeardownDetailView';
 import { TeardownsDirectoryView } from './components/TeardownsDirectoryView';
 import { TopBar, type ActiveRoute } from './components/TopBar';
+import SubmitPage from './pages/SubmitPage';
 import { useWatchlist } from './hooks/useWatchlist';
 import { api } from './lib/api';
 import type { Locale } from './lib/i18n';
@@ -52,6 +53,9 @@ function parsePath(pathname: string): {
   }
   if (pathname === '/digest') {
     return { route: 'digest', teardownSlug: null, caseSlug: null };
+  }
+  if (pathname === '/submit') {
+    return { route: 'submit', teardownSlug: null, caseSlug: null };
   }
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
     return { route: 'admin', teardownSlug: null, caseSlug: null };
@@ -259,6 +263,8 @@ export default function App() {
             user={user}
             onOpenTeardown={(slug) => navigate(`/teardown/${slug}`)}
           />
+        ) : route === 'submit' ? (
+          <SubmitPage />
         ) : route === 'admin' ? (
           <AdminStudioView
             adminToken={adminToken}
@@ -355,6 +361,16 @@ export default function App() {
               className="hover:text-slate-900 dark:hover:text-white"
             >
               Digest
+            </a>
+            <a
+              href="/submit"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/submit');
+              }}
+              className="hover:text-slate-900 dark:hover:text-white"
+            >
+              Submit App
             </a>
             <a
               href="/admin"
