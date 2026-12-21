@@ -30,7 +30,9 @@ import {
   type ForensicVerdictCode,
 } from '../lib/teardownSynthesizer';
 import type { AuthUser, CountryCode, VoteType } from '../types/radar';
+import { AppGeoSnapshot } from './AppGeoSnapshot';
 import { AppIcon } from './AppIcon';
+import { EmbedBadge } from './EmbedBadge';
 import { IndieEconomicsCalculator } from './IndieEconomicsCalculator';
 import { ScreenshotGallery } from './ScreenshotGallery';
 
@@ -393,6 +395,27 @@ export function TeardownDetailView({
               ))}
             </div>
           </header>
+
+          {/* 50-Word GEO Snapshot */}
+          <AppGeoSnapshot
+            name={app.name}
+            slug={teardown.slug}
+            monetizationModel={
+              app.monetizationType === 'paid_upfront'
+                ? 'paid upfront'
+                : app.monetizationType === 'subscription'
+                  ? 'subscription'
+                  : 'freemium with in-app purchases'
+            }
+            growthChannel={`${app.platform === 'android' ? 'Google Play' : 'Apple App Store'} (${app.primaryGenre})`}
+            replicableTactic={
+              teardown.painPoints?.[0]?.indieHijackAngle || teardown.moatType
+            }
+            updatedAt={
+              teardown.publishedAt?.slice(0, 10) ||
+              app.currentVersionReleaseDate?.slice(0, 10)
+            }
+          />
 
           {/* Executive Forensic Verdict & Deal Scorecard */}
           {verdict && (
@@ -811,6 +834,8 @@ export function TeardownDetailView({
               )}
             </div>
           </section>
+
+          <EmbedBadge slug={teardown.slug} name={app.name} />
         </article>
 
         {/* Right Sticky Commercial Snapshot & TOC Sidebar */}
