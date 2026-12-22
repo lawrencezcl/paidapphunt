@@ -311,3 +311,21 @@ export function heatColorCss(norm: number, dark: boolean): string {
   if (clamped >= 0.42) return dark ? '#fbbf24' : '#d97706';
   return dark ? '#38bdf8' : '#0284c7';
 }
+
+/**
+ * Returns the next scheduled 02:00 UTC daily sync timestamp in epoch milliseconds.
+ */
+export function computeNextDailySyncUtc(nowMs = Date.now(), utcHour = 2): number {
+  const d = new Date(nowMs);
+  const candidate = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), utcHour, 0, 0, 0);
+  if (candidate > nowMs) return candidate;
+  return candidate + 24 * 60 * 60 * 1000;
+}
+
+export function formatCountdownMs(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const hh = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+  const ss = String(totalSec % 60).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}

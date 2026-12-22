@@ -13,6 +13,7 @@ interface TopBarProps {
   onToggleLocale: () => void;
   onToggleTheme: () => void;
   onOpenSearch: () => void;
+  onOpenSync: () => void;
 }
 
 export function TopBar({
@@ -26,6 +27,7 @@ export function TopBar({
   onToggleLocale,
   onToggleTheme,
   onOpenSearch,
+  onOpenSync,
 }: TopBarProps) {
   const t = COPY[locale];
 
@@ -46,7 +48,7 @@ export function TopBar({
       }}
     >
       <div className="mx-auto flex h-full max-w-[1600px] items-center justify-between gap-2 sm:gap-3">
-        {/* Zone 1: Brand + Live Snapshot indicator */}
+        {/* Zone 1: Brand + Clickable Live Snapshot / Daily Sync pill */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
           <button
             type="button"
@@ -67,17 +69,20 @@ export function TopBar({
           </button>
 
           {fetchedDate && (
-            <span
-              className="hidden xl:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-mono-num whitespace-nowrap"
+            <button
+              type="button"
+              onClick={onOpenSync}
+              className="hidden xl:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-mono-num whitespace-nowrap cursor-pointer transition-opacity hover:opacity-85"
               style={{
                 borderColor: 'color-mix(in srgb, var(--good) 35%, transparent)',
                 background: 'color-mix(in srgb, var(--good) 10%, transparent)',
                 color: 'var(--good)',
               }}
+              aria-label={t.syncDialogTitle}
             >
               <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--good)' }} />
               {fetchedDate} · {countryCount} {t.countriesSuffix}
-            </span>
+            </button>
           )}
         </div>
 

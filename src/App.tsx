@@ -1,4 +1,4 @@
-import { Pause, Play, RotateCcw } from 'lucide-react';
+import { Pause, Play, RefreshCw, RotateCcw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppDetailDialog } from './components/AppDetailDialog';
 import { CommandPalette } from './components/CommandPalette';
@@ -6,6 +6,7 @@ import { DirectoryView } from './components/DirectoryView';
 import { GlobeCanvas } from './components/GlobeCanvas';
 import { RegionPanel } from './components/RegionPanel';
 import { SavedView } from './components/SavedView';
+import { SyncStatusDialog } from './components/SyncStatusDialog';
 import { TopBar } from './components/TopBar';
 import { useSaved } from './hooks/useSaved';
 import { computeMarketMetrics } from './lib/analytics';
@@ -16,6 +17,7 @@ import {
   LENS_OPTIONS,
   REGION_OPTIONS,
 } from './lib/i18n';
+import { refreshMarketLiveFromApple } from './lib/liveRefresh';
 import type {
   ActiveTab,
   AppMeta,
@@ -25,6 +27,7 @@ import type {
   HeatLens,
   Locale,
   RegionCode,
+  SyncHistoryEntry,
 } from './types';
 
 function readInitialLocale(): Locale {
@@ -71,9 +74,23 @@ export default function App() {
   // Overlays
   const [detailApp, setDetailApp] = useState<{ app: AppMeta; countryKey: string | null } | null>(null);
   const [cmdOpen, setCmdOpen] = useState<boolean>(false);
+  const [syncOpen, setSyncOpen] = useState<boolean>(false);
+  const [syncHistory, setSyncHistory] = useState<SyncHistoryEntry[]>([]);
+  const [liveUpdatedLabel, setLiveUpdatedLabel] = useState<string | null>(null);
 
   const { savedIds, savedSet, savedCount, isSaved, toggleSaved, clearSaved } = useSaved();
   const t = COPY[locale];
+
+  const loadSyncHistory = useCallback(async () => {
+    try {
+      const res = await fetch('/data/sync-history.json', { cache: 'no-store' });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (Array.isArray(json)) setSyncHistory(json as SyncHistoryEntry[]);
+    } catch {
+      // Optional enhancement
+    }
+  }, []);
 
   const loadSnapshot = useCallback(async () => {
     setLoadError(null);
@@ -89,7 +106,45 @@ export default function App() {
 
   useEffect(() => {
     loadSnapshot();
-  }, [loadSnapshot]);
+    loadSyncHistory();
+  }, [loadSnapshot, loadSyncHistory]);
+
+  const handleCheckLatestSnapshot = useCallback(async (): Promise<'updated' | 'same' | 'error'> => {
+    try {
+      const res = await fetch('/data/global-charts.json', { cache: 'no-store' });
+      if (!res.ok) return 'error';
+      const next = (await res.json()) as GlobalSnapshot;
+      const prevAt = snapshot?.fetchedAt ?? '';
+      setSnapshot(next);
+      await loadSyncHistory();
+      if (next.fetchedAt && next.fetchedAt !== prevAt) {
+        setLiveUpdatedLabel(null);
+        return 'updated';
+      }
+      return 'same';
+    } catch {
+      return 'error';
+    }
+  }, [snapshot?.fetchedAt, loadSyncHistory]);
+
+  const handleLiveRefreshCountry = useCallback(
+    async (countryKey: string): Promise<boolean> => {
+      if (!snapshot) return false;
+      try {
+        const updated = await refreshMarketLiveFromApple(snapshot, countryKey, channel, genre);
+        if (!updated) return false;
+        setSnapshot(updated);
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        setLiveUpdatedLabel(`${t.syncLiveBadge} · ${countryKey.toUpperCase()} ${hh}:${mm}`);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [snapshot, channel, genre, t.syncLiveBadge],
+  );
 
   // Persist locale
   useEffect(() => {
@@ -217,6 +272,7 @@ export default function App() {
         onToggleLocale={() => setLocale((prev) => (prev === 'zh' ? 'en' : 'zh'))}
         onToggleTheme={handleToggleTheme}
         onOpenSearch={() => setCmdOpen(true)}
+        onOpenSync={() => setSyncOpen(true)}
       />
 
       <main className="flex-1">
@@ -224,13 +280,28 @@ export default function App() {
           <div className="relative flex flex-col lg:block lg:h-[calc(100dvh-56px)] lg:overflow-hidden overflow-x-clip">
             {/* Compact Mobile Header Block (sits cleanly ABOVE globe canvas so the sphere is unobstructed) */}
             <div className="lg:hidden px-4 pt-3 pb-2 space-y-2.5">
-              <div className="space-y-0.5">
-                <h1 className="text-lg font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
-                  {t.heroTitle}
-                </h1>
-                <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-                  {t.heroSubtitle}
-                </p>
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-0.5 min-w-0">
+                  <h1 className="text-lg font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
+                    {t.heroTitle}
+                  </h1>
+                  <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                    {t.heroSubtitle}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSyncOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-mono-num whitespace-nowrap shrink-0 cursor-pointer"
+                  style={{
+                    borderColor: 'color-mix(in srgb, var(--good) 35%, transparent)',
+                    background: 'color-mix(in srgb, var(--good) 10%, transparent)',
+                    color: 'var(--good)',
+                  }}
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  {t.syncPillShort}
+                </button>
               </div>
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                 {REGION_OPTIONS.map((r) => {
@@ -358,14 +429,14 @@ export default function App() {
                 )}
 
                 {/* Globe Utility Controls */}
-                <div className="pointer-events-auto flex items-center gap-1.5 pt-0.5">
+                <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 pt-0.5">
                   <button
                     type="button"
                     onClick={() => setAutoSpin((s) => !s)}
-                    className="glass-panel inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                    className="glass-panel inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium whitespace-nowrap cursor-pointer"
                     style={{ color: 'var(--fg-muted)' }}
                   >
-                    {autoSpin ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                    {autoSpin ? <Pause className="h-3 w-3 shrink-0" /> : <Play className="h-3 w-3 shrink-0" />}
                     {autoSpin ? t.spinPause : t.spinResume}
                   </button>
                   <button
@@ -374,11 +445,20 @@ export default function App() {
                       setRegionFilter('all');
                       setResetSignal((n) => n + 1);
                     }}
-                    className="glass-panel inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                    className="glass-panel inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium whitespace-nowrap cursor-pointer"
                     style={{ color: 'var(--fg-muted)' }}
                   >
-                    <RotateCcw className="h-3 w-3" />
+                    <RotateCcw className="h-3 w-3 shrink-0" />
                     {t.resetView}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSyncOpen(true)}
+                    className="glass-panel inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium whitespace-nowrap cursor-pointer"
+                    style={{ color: 'var(--good)' }}
+                  >
+                    <RefreshCw className="h-3 w-3 shrink-0" />
+                    {t.syncPillShort}
                   </button>
                 </div>
               </div>
@@ -511,6 +591,18 @@ export default function App() {
           setActiveTab('globe');
         }}
         onPickApp={(app) => setDetailApp({ app, countryKey: null })}
+      />
+
+      <SyncStatusDialog
+        open={syncOpen}
+        snapshot={snapshot}
+        history={syncHistory}
+        selectedCountryKey={selectedCountry}
+        locale={locale}
+        liveUpdatedLabel={liveUpdatedLabel}
+        onClose={() => setSyncOpen(false)}
+        onCheckLatestSnapshot={handleCheckLatestSnapshot}
+        onLiveRefreshCountry={handleLiveRefreshCountry}
       />
     </div>
   );

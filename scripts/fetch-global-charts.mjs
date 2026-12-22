@@ -92,6 +92,7 @@ const FX_TO_USD = {
 const DATA_DIR = path.resolve('public/data');
 const OUT_CHARTS = path.join(DATA_DIR, 'global-charts.json');
 const PREV_CHARTS = path.join(DATA_DIR, 'prev-charts.json');
+const OUT_HISTORY = path.join(DATA_DIR, 'sync-history.json');
 
 async function fetchJson(url, timeoutMs = 10000) {
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -171,17 +172,25 @@ async function fetchRss(countryCode, spec) {
   }).filter((row) => row.id && row.name);
 }
 
-function readPreviousSnapshot() {
-  for (const candidate of [OUT_CHARTS, PREV_CHARTS]) {
-    if (!fs.existsSync(candidate)) continue;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8'));
-      if (parsed && parsed.markets && parsed.apps) return parsed;
-    } catch {
-      // Ignore corrupt file
-    }
+function readJsonSafe(filePath) {
+  if (!fs.existsSync(filePath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
   }
-  return null;
+}
+
+function readBaselineSnapshot(todayDate) {
+  const latest = readJsonSafe(OUT_CHARTS);
+  const prev = readJsonSafe(PREV_CHARTS);
+  if (latest && latest.markets && latest.apps && latest.fetchedDate !== todayDate) {
+    return { baseline: latest, rotateLatest: true };
+  }
+  if (prev && prev.markets && prev.apps) {
+    return { baseline: prev, rotateLatest: false };
+  }
+  return { baseline: null, rotateLatest: false };
 }
 
 async function fetchLookupBatch(ids, countryCode) {
@@ -201,9 +210,9 @@ async function fetchLookupBatch(ids, countryCode) {
 
 async function main() {
   const t0 = Date.now();
-  const prev = readPreviousSnapshot();
   const fetchedAt = new Date().toISOString();
   const fetchedDate = fetchedAt.slice(0, 10);
+  const { baseline: prev, rotateLatest: isFreshDay } = readBaselineSnapshot(fetchedDate);
 
   // Build fetch task queue across all 40 countries
   const tasks = [];
@@ -284,14 +293,14 @@ async function main() {
 
   // Step 4: Build clean normalized apps dictionary + compute daily deltas if previous snapshot exists
   const apps = {};
-  const isFreshDay = Boolean(prev && prev.fetchedDate !== fetchedDate);
+  const hasBaseline = Boolean(prev && prev.markets && prev.apps);
 
   for (const [id, seed] of rssSeed.entries()) {
     const lk = lookupData.get(id);
     const prevApp = prev?.apps?.[id];
     const ratingCount = Number(lk?.userRatingCount ?? 0);
     const ratingDelta =
-      prevApp && isFreshDay && ratingCount > 0 && prevApp.ratingCount > 0
+      prevApp && hasBaseline && ratingCount > 0 && prevApp.ratingCount > 0
         ? ratingCount - prevApp.ratingCount
         : null;
 
@@ -318,8 +327,18 @@ async function main() {
     };
   }
 
+  // Abort before overwriting good data if upstream RSS suffered a major outage
+  if (okFeeds < Math.floor(tasks.length * 0.8)) {
+    throw new Error(`Aborting snapshot write: only ${okFeeds}/${tasks.length} feeds succeeded (< 80%).`);
+  }
+
   // Inject real rankDelta on every chart row (comparing against previous day snapshot)
   const compactMarkets = {};
+  let newEntries = 0;
+  let rankMovers = 0;
+  const paidPrices = [];
+  const topRisers = [];
+
   for (const [cc, market] of Object.entries(markets)) {
     const compactCharts = {};
     for (const [chartKey, rows] of Object.entries(market.charts)) {
@@ -329,10 +348,28 @@ async function main() {
         for (const pr of prevRows) prevRankById.set(String(pr.id), Number(pr.r ?? pr.rank));
       }
       compactCharts[chartKey] = rows.map((row) => {
+        if (chartKey === 'paid:all' && row.priceUsd > 0) paidPrices.push(row.priceUsd);
         const prevRank = prevRankById.get(row.id);
         let d = null;
-        if (prevRows && prevRows.length > 0) {
-          d = prevRank ? prevRank - row.rank : 'new';
+        if (hasBaseline && Array.isArray(prevRows) && prevRows.length > 0) {
+          if (!prevRank) {
+            d = 'new';
+            newEntries += 1;
+          } else {
+            d = prevRank - row.rank;
+            if (d !== 0) rankMovers += 1;
+            if (d >= 2 && apps[row.id]) {
+              topRisers.push({
+                id: row.id,
+                name: apps[row.id].name,
+                countryCode: cc.toUpperCase(),
+                chartKey,
+                rank: row.rank,
+                delta: d,
+                priceLabel: row.priceLabel,
+              });
+            }
+          }
         }
         return {
           r: row.rank,
@@ -357,6 +394,11 @@ async function main() {
     };
   }
 
+  topRisers.sort((a, b) => b.delta - a.delta || a.rank - b.rank);
+  const avgPaidUsd = paidPrices.length
+    ? Number((paidPrices.reduce((a, b) => a + b, 0) / paidPrices.length).toFixed(2))
+    : 0;
+
   // Rotate previous snapshot only on a new day so intraday reruns keep daily diff meaningful
   fs.mkdirSync(DATA_DIR, { recursive: true });
   if (isFreshDay && fs.existsSync(OUT_CHARTS)) {
@@ -367,7 +409,7 @@ async function main() {
     schemaVersion: 2,
     fetchedAt,
     fetchedDate,
-    previousDate: isFreshDay ? prev.fetchedDate : (prev?.previousDate ?? null),
+    previousDate: hasBaseline ? prev.fetchedDate : null,
     source: 'Apple App Store Public RSS & iTunes Lookup API',
     fxDate: 'static-approx-2026-12',
     countryCount: COUNTRIES.length,
@@ -379,9 +421,35 @@ async function main() {
   };
 
   fs.writeFileSync(OUT_CHARTS, JSON.stringify(payload));
+
+  // Append/update rolling 30-day sync history log
+  const durationMs = Date.now() - t0;
+  const existingHistory = readJsonSafe(OUT_HISTORY);
+  const historyList = Array.isArray(existingHistory) ? existingHistory : [];
+  const entry = {
+    date: fetchedDate,
+    fetchedAt,
+    durationMs,
+    countryCount: COUNTRIES.length,
+    feedsOk: okFeeds,
+    feedsTotal: tasks.length,
+    totalRows: totalEntries,
+    uniqueApps: Object.keys(apps).length,
+    newEntries: hasBaseline ? newEntries : 0,
+    rankMovers: hasBaseline ? rankMovers : 0,
+    hasBaseline,
+    avgPaidUsd,
+    topRisers: topRisers.slice(0, 6),
+  };
+  const updatedHistory = [
+    entry,
+    ...historyList.filter((item) => item && item.date !== fetchedDate),
+  ].slice(0, 30);
+  fs.writeFileSync(OUT_HISTORY, JSON.stringify(updatedHistory, null, 2));
+
   const bytes = fs.statSync(OUT_CHARTS).size;
   console.log(
-    `Done in ${((Date.now() - t0) / 1000).toFixed(1)}s → ${OUT_CHARTS} (${(bytes / 1024).toFixed(1)} KB raw)`,
+    `Done in ${(durationMs / 1000).toFixed(1)}s → ${OUT_CHARTS} (${(bytes / 1024).toFixed(1)} KB raw) · history ${updatedHistory.length}d · avgPaid $${avgPaidUsd}`,
   );
 }
 

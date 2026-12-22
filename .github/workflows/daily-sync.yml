@@ -2,16 +2,23 @@ name: Daily Global App Store Sync
 
 on:
   schedule:
-    # Run daily at 02:00 UTC (free, $0 API cost)
+    # Runs automatically every day at 02:00 UTC ($0 API cost)
     - cron: '0 2 * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
+  deployments: write
+
+concurrency:
+  group: daily-global-sync
+  cancel-in-progress: false
 
 jobs:
   sync:
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,14 +31,36 @@ jobs:
       - name: Fetch 40-country Apple App Store daily snapshot
         run: node scripts/fetch-global-charts.mjs
 
+      - name: Validate snapshot JSON integrity
+        run: |
+          node -e "
+            const fs = require('fs');
+            const d = JSON.parse(fs.readFileSync('public/data/global-charts.json', 'utf8'));
+            const h = JSON.parse(fs.readFileSync('public/data/sync-history.json', 'utf8'));
+            if (!d.markets || Object.keys(d.markets).length < 30) throw new Error('Too few markets');
+            if (!d.apps || Object.keys(d.apps).length < 500) throw new Error('Too few apps');
+            if (!Array.isArray(h) || h.length === 0) throw new Error('Missing sync history');
+            console.log('Validated OK:', d.fetchedDate, d.feedsOk + '/' + d.feedsTotal, Object.keys(d.apps).length + ' apps');
+          "
+
       - name: Commit updated snapshot if changed
+        id: commit
         run: |
           if [ -n "$(git status --porcelain public/data/)" ]; then
             git config user.name "paidapphunt-bot"
             git config user.email "bot@paidapphunt.icu"
             git add public/data/
             git commit -m "data: daily global App Store sync ($(date -u +%Y-%m-%d))"
-            git push
+            git pull --rebase origin main
+            git push origin main
+            echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "No snapshot changes detected."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
+
+  deploy:
+    needs: sync
+    if: needs.sync.outputs.changed == 'true'
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit

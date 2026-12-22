@@ -1,0 +1,17 @@
+[
+  {
+    "date": "2026-12-22",
+    "fetchedAt": "2026-12-22T14:28:15.455Z",
+    "durationMs": 34323,
+    "countryCount": 40,
+    "feedsOk": 305,
+    "feedsTotal": 324,
+    "totalRows": 3425,
+    "uniqueApps": 1303,
+    "newEntries": 0,
+    "rankMovers": 0,
+    "hasBaseline": false,
+    "avgPaidUsd": 4.67,
+    "topRisers": []
+  }
+]

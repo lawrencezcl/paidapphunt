@@ -4,8 +4,10 @@ import {
   buildChartKey,
   buildDirectoryEntries,
   computeMarketMetrics,
+  computeNextDailySyncUtc,
   filterAndSortDirectory,
   formatCompactNumber,
+  formatCountdownMs,
   resolveMarketChart,
 } from './analytics';
 import type { GlobalSnapshot } from '../types';
@@ -175,4 +177,18 @@ test('formatCompactNumber formats thousands and millions', () => {
   assert.equal(formatCompactNumber(850), '850');
   assert.equal(formatCompactNumber(12400), '12.4K');
   assert.equal(formatCompactNumber(2350000), '2.4M');
+});
+
+test('computeNextDailySyncUtc targets next 02:00 UTC slot', () => {
+  const before = Date.UTC(2026, 11, 22, 1, 30, 0);
+  assert.equal(computeNextDailySyncUtc(before, 2), Date.UTC(2026, 11, 22, 2, 0, 0));
+
+  const after = Date.UTC(2026, 11, 22, 14, 0, 0);
+  assert.equal(computeNextDailySyncUtc(after, 2), Date.UTC(2026, 11, 23, 2, 0, 0));
+});
+
+test('formatCountdownMs formats HH:MM:SS cleanly', () => {
+  assert.equal(formatCountdownMs(3661_000), '01:01:01');
+  assert.equal(formatCountdownMs(0), '00:00:00');
+  assert.equal(formatCountdownMs(-5000), '00:00:00');
 });

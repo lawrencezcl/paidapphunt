@@ -102,3 +102,29 @@ export interface DirectoryEntry {
   countries: string[];
   appearances: AppAppearance[];
 }
+
+export interface SyncRiser {
+  id: string;
+  name: string;
+  countryCode: string;
+  chartKey: string;
+  rank: number;
+  delta: number;
+  priceLabel: string;
+}
+
+export interface SyncHistoryEntry {
+  date: string;
+  fetchedAt: string;
+  durationMs: number;
+  countryCount: number;
+  feedsOk: number;
+  feedsTotal: number;
+  totalRows: number;
+  uniqueApps: number;
+  newEntries: number;
+  rankMovers: number;
+  hasBaseline: boolean;
+  avgPaidUsd: number;
+  topRisers: SyncRiser[];
+}
