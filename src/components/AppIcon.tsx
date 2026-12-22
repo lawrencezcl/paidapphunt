@@ -1,51 +1,73 @@
 import { useState } from 'react';
-import { isSafeHttpUrl } from '../lib/radar';
+
+const PALETTE = [
+  '#2563eb',
+  '#0891b2',
+  '#7c3aed',
+  '#db2777',
+  '#ea580c',
+  '#059669',
+  '#d97706',
+  '#4f46e5',
+  '#0d9488',
+  '#dc2626',
+];
+
+function colorFor(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  return PALETTE[h % PALETTE.length];
+}
+
+function initialsFor(name: string): string {
+  const clean = name.replace(/[^\p{L}\p{N}\s]/gu, '').trim();
+  const parts = clean.split(/\s+/);
+  if (parts.length >= 2 && /[A-Za-z]/.test(parts[0][0] ?? '')) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return clean.slice(0, 2).toUpperCase() || 'AP';
+}
 
 interface AppIconProps {
   name: string;
-  iconUrl: string;
-  accent: string;
-  size?: 'sm' | 'md' | 'lg';
+  src?: string;
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  className?: string;
 }
 
-export function AppIcon({ name, iconUrl, accent, size = 'md' }: AppIconProps) {
+const SIZE_CLASSES: Record<NonNullable<AppIconProps['size']>, string> = {
+  xs: 'h-7 w-7 rounded-[22%] text-[10px]',
+  sm: 'h-9 w-9 rounded-[22%] text-xs',
+  md: 'h-11 w-11 rounded-[22%] text-xs',
+  lg: 'h-14 w-14 rounded-[22%] text-sm',
+  xl: 'h-16 w-16 rounded-[22%] text-base',
+};
+
+export function AppIcon({ name, src, size = 'md', className = '' }: AppIconProps) {
   const [failed, setFailed] = useState(false);
+  const sz = SIZE_CLASSES[size];
 
-  const dims =
-    size === 'sm'
-      ? 'h-9 w-9 rounded-lg text-xs'
-      : size === 'lg'
-        ? 'h-16 w-16 rounded-2xl text-xl'
-        : 'h-10 w-10 rounded-xl text-sm';
-
-  const words = name
-    .replace(/[^a-zA-Z0-9\s]/g, '')
-    .split(/\s+/)
-    .filter(Boolean);
-  const initials =
-    words.length >= 2
-      ? `${words[0][0] ?? ''}${words[1][0] ?? ''}`.toUpperCase()
-      : (words[0]?.slice(0, 2) || 'AP').toUpperCase();
-
-  if (iconUrl && isSafeHttpUrl(iconUrl) && !failed) {
+  if (!src || failed) {
     return (
-      <img
-        src={iconUrl}
-        alt={`${name} iOS icon`}
-        referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
-        className={`${dims} shrink-0 object-cover border border-slate-200 dark:border-slate-800`}
-      />
+      <div
+        className={`flex shrink-0 items-center justify-center font-bold text-white shadow-sm select-none ${sz} ${className}`}
+        style={{ background: colorFor(name) }}
+        aria-hidden="true"
+      >
+        {initialsFor(name)}
+      </div>
     );
   }
 
   return (
-    <div
-      aria-hidden="true"
-      className={`${dims} shrink-0 flex items-center justify-center font-bold tracking-tight text-white select-none`}
-      style={{ backgroundColor: accent || '#1D4ED8' }}
-    >
-      {initials}
-    </div>
+    <img
+      src={src}
+      alt={name}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className={`shrink-0 object-cover shadow-sm ring-1 ring-black/10 ${sz} ${className}`}
+    />
   );
 }

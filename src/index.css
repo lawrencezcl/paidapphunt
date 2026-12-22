@@ -1,201 +1,133 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light dark;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  /* Light ceramic atlas theme tokens */
+  --bg: light-dark(#f4f6f9, #060911);
+  --bg-radial: light-dark(
+    radial-gradient(circle at 42% 45%, #ffffff 0%, #f1f5f9 62%, #e2e8f0 100%),
+    radial-gradient(circle at 42% 45%, #121c33 0%, #090d17 56%, #04060b 100%)
+  );
+  --surface: light-dark(rgba(255, 255, 255, 0.84), rgba(11, 16, 28, 0.78));
+  --surface-solid: light-dark(#ffffff, #0e1422);
+  --surface-muted: light-dark(rgba(15, 23, 42, 0.05), rgba(148, 163, 184, 0.09));
+  --border: light-dark(rgba(15, 23, 42, 0.10), rgba(148, 163, 184, 0.16));
+  --border-strong: light-dark(rgba(15, 23, 42, 0.18), rgba(148, 163, 184, 0.28));
+  --fg: light-dark(#0f172a, #f1f5f9);
+  --fg-muted: light-dark(#475569, #94a3b8);
+  --fg-subtle: light-dark(#64748b, #64748b);
+  --accent: light-dark(#d97706, #fbbf24);
+  --accent-strong: light-dark(#b45309, #f59e0b);
+  --accent-fg: light-dark(#ffffff, #090d17);
+  --cool: light-dark(#0284c7, #38bdf8);
+  --hot: light-dark(#ea580c, #f97316);
+  --good: light-dark(#059669, #34d399);
+  --bad: light-dark(#dc2626, #f87171);
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+}
 
 @layer base {
-  :root {
-    --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-sans: "Public Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  }
-
-  body {
+  html, body, #root {
+    min-height: 100%;
+    margin: 0;
+    padding: 0;
     font-family: var(--font-sans);
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    background-color: var(--bg);
+    color: var(--fg);
+    -webkit-font-smoothing: antialiased;
   }
 
-  h1, h2, h3, h4 {
-    font-family: var(--font-display);
-    text-wrap: balance;
+  button, a, input, select {
+    font-family: inherit;
   }
+}
 
-  code, pre, .font-mono {
-    font-family: var(--font-mono);
-  }
+.app-backdrop {
+  background: var(--bg-radial);
+}
+
+.glass-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-.teardown-prose h2 {
-  font-family: var(--font-display);
-  font-size: 1.4rem;
-  font-weight: 800;
-  letter-spacing: -0.025em;
-  color: rgb(2 6 23);
-  margin-top: 2.5rem;
-  margin-bottom: 1rem;
-  padding-bottom: 0.55rem;
-  border-bottom: 1px solid rgb(226 232 240);
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
-.dark .teardown-prose h2 {
-  color: rgb(248 250 252);
-  border-bottom-color: rgb(30 41 59);
-}
-
-.teardown-prose h3 {
-  font-family: var(--font-display);
-  font-size: 1.06rem;
-  font-weight: 700;
-  color: rgb(15 23 42);
-  margin-top: 1.75rem;
-  margin-bottom: 0.6rem;
-}
-
-.dark .teardown-prose h3 {
-  color: rgb(241 245 249);
-}
-
-.teardown-prose p {
-  line-height: 1.78;
-  margin-bottom: 1.1rem;
-  font-size: 0.985rem;
-}
-
-.teardown-prose strong {
-  font-weight: 650;
-  color: rgb(15 23 42);
-}
-
-.dark .teardown-prose strong {
-  color: rgb(248 250 252);
-}
-
-.teardown-prose ul,
-.teardown-prose ol {
-  padding-left: 1.35rem;
-  margin-bottom: 1.2rem;
-}
-
-.teardown-prose ul {
-  list-style-type: disc;
-}
-
-.teardown-prose ol {
-  list-style-type: decimal;
-}
-
-.teardown-prose li {
-  line-height: 1.72;
-  margin-bottom: 0.55rem;
-  font-size: 0.96rem;
-}
-
-.teardown-prose blockquote {
-  margin: 1.4rem 0;
-  padding: 1rem 1.25rem;
-  border-radius: 0.65rem;
-  border: 1px solid rgb(203 213 225);
-  background: rgb(248 250 252);
-  color: rgb(30 41 59);
-  font-size: 0.95rem;
-  line-height: 1.7;
-}
-
-.teardown-prose blockquote p:last-child {
-  margin-bottom: 0;
-}
-
-.dark .teardown-prose blockquote {
-  border-color: rgb(51 65 85);
-  background: rgb(15 23 42);
-  color: rgb(226 232 240);
-}
-
-.teardown-prose table {
+/* Native modal <dialog> scroll containment & backdrop (per Modern Web Guidance) */
+dialog.app-dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-solid);
+  color: var(--fg);
+  max-width: min(720px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
   width: 100%;
-  border-collapse: collapse;
-  margin: 1.4rem 0;
-  font-size: 0.865rem;
-  border: 1px solid rgb(226 232 240);
-  border-radius: 0.5rem;
+  border-radius: 1.25rem;
+  box-shadow: 0 28px 80px -16px rgba(0, 0, 0, 0.55);
+}
+
+dialog.app-dialog::backdrop {
+  background: rgba(2, 6, 15, 0.62);
+  backdrop-filter: blur(4px);
   overflow: hidden;
+  overscroll-behavior: contain;
 }
 
-.dark .teardown-prose table {
-  border-color: rgb(30 41 59);
+dialog.cmd-dialog:modal {
+  overscroll-behavior: contain;
+  margin: min(14vh, 110px) auto auto;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-solid);
+  color: var(--fg);
+  max-width: min(560px, calc(100vw - 24px));
+  width: 100%;
+  border-radius: 1rem;
+  box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.5);
 }
 
-.teardown-prose thead tr {
-  background: rgb(248 250 252);
+dialog.cmd-dialog::backdrop {
+  background: rgba(2, 6, 15, 0.55);
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
-.dark .teardown-prose thead tr {
-  background: rgb(15 23 42);
+.globe-canvas {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
 }
 
-.teardown-prose tbody tr:nth-child(even) {
-  background: rgb(248 250 252 / 0.65);
+.globe-canvas:active {
+  cursor: grabbing;
 }
 
-.dark .teardown-prose tbody tr:nth-child(even) {
-  background: rgb(15 23 42 / 0.45);
+/* Subtle horizontal scrollbar hiding for compact chip strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
-
-.teardown-prose th,
-.teardown-prose td {
-  padding: 0.7rem 0.85rem;
-  text-align: left;
-  vertical-align: top;
-  border-bottom: 1px solid rgb(226 232 240);
-  line-height: 1.55;
-}
-
-.dark .teardown-prose th,
-.dark .teardown-prose td {
-  border-bottom-color: rgb(30 41 59);
-}
-
-.teardown-prose th {
-  font-weight: 700;
-  font-size: 0.76rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: rgb(71 85 105);
-}
-
-.dark .teardown-prose th {
-  color: rgb(148 163 184);
-}
-
-.teardown-prose pre {
-  overflow-x: auto;
-  padding: 1.1rem 1.25rem;
-  border-radius: 0.6rem;
-  border: 1px solid rgb(30 41 59);
-  background: rgb(15 23 42);
-  color: rgb(226 232 240);
-  font-size: 0.82rem;
-  line-height: 1.62;
-  margin: 1.25rem 0;
-}
-
-.dark .teardown-prose pre {
-  border-color: rgb(51 65 85);
-  background: rgb(2 6 23);
-  color: rgb(226 232 240);
-}
-
-.teardown-prose code:not(pre code) {
-  padding: 0.14rem 0.38rem;
-  border-radius: 0.3rem;
-  background: rgb(241 245 249);
-  color: rgb(15 23 42);
-  font-size: 0.84em;
-}
-
-.dark .teardown-prose code:not(pre code) {
-  background: rgb(30 41 59);
-  color: rgb(226 232 240);
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

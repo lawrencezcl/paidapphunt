@@ -1,423 +1,516 @@
-import { ArrowUpRight, X } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
-import { AdminStudioView } from './components/AdminStudioView';
-import { AnalyzeAppModal } from './components/AnalyzeAppModal';
-import { ArsenalView } from './components/ArsenalView';
-import { AuthModal } from './components/AuthModal';
-import { CaseStudiesView } from './components/CaseStudiesView';
-import { CaseStudyDetailView } from './components/CaseStudyDetailView';
+import { Pause, Play, RotateCcw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppDetailDialog } from './components/AppDetailDialog';
 import { CommandPalette } from './components/CommandPalette';
-import { DigestView } from './components/DigestView';
-import { IntelligenceDashboardView } from './components/IntelligenceDashboardView';
-import { RadarView } from './components/RadarView';
-import { TeardownDetailView } from './components/TeardownDetailView';
-import { TeardownsDirectoryView } from './components/TeardownsDirectoryView';
-import { TopBar, type ActiveRoute } from './components/TopBar';
-import SubmitPage from './pages/SubmitPage';
-import { useWatchlist } from './hooks/useWatchlist';
-import { api } from './lib/api';
-import type { Locale } from './lib/i18n';
-import { applyDocumentSeo, buildStaticRouteSeo } from './lib/seo';
-import type { AuthUser, CountryCode, SiteSettings } from './types/radar';
+import { DirectoryView } from './components/DirectoryView';
+import { GlobeCanvas } from './components/GlobeCanvas';
+import { RegionPanel } from './components/RegionPanel';
+import { SavedView } from './components/SavedView';
+import { TopBar } from './components/TopBar';
+import { useSaved } from './hooks/useSaved';
+import { computeMarketMetrics } from './lib/analytics';
+import {
+  CHANNEL_OPTIONS,
+  COPY,
+  GENRE_OPTIONS,
+  LENS_OPTIONS,
+  REGION_OPTIONS,
+} from './lib/i18n';
+import type {
+  ActiveTab,
+  AppMeta,
+  ChartChannel,
+  GenreKey,
+  GlobalSnapshot,
+  HeatLens,
+  Locale,
+  RegionCode,
+} from './types';
 
-function parsePath(pathname: string): {
-  route: ActiveRoute;
-  teardownSlug: string | null;
-  caseSlug: string | null;
-} {
-  if (pathname.startsWith('/teardown/')) {
-    const slug = decodeURIComponent(pathname.slice('/teardown/'.length)).replace(
-      /\/+$/,
-      '',
-    );
-    if (slug) return { route: 'teardowns', teardownSlug: slug, caseSlug: null };
+function readInitialLocale(): Locale {
+  try {
+    const saved = window.localStorage.getItem('paidapphunt_locale');
+    if (saved === 'zh' || saved === 'en') return saved;
+  } catch {
+    // ignore
   }
-  if (pathname.startsWith('/cases/')) {
-    const slug = decodeURIComponent(pathname.slice('/cases/'.length)).replace(
-      /\/+$/,
-      '',
-    );
-    if (slug) return { route: 'cases', teardownSlug: null, caseSlug: slug };
-  }
-  if (pathname === '/cases') {
-    return { route: 'cases', teardownSlug: null, caseSlug: null };
-  }
-  if (pathname === '/insights') {
-    return { route: 'insights', teardownSlug: null, caseSlug: null };
-  }
-  if (pathname === '/teardowns') {
-    return { route: 'teardowns', teardownSlug: null, caseSlug: null };
-  }
-  if (pathname === '/arsenal') {
-    return { route: 'arsenal', teardownSlug: null, caseSlug: null };
-  }
-  if (pathname === '/digest') {
-    return { route: 'digest', teardownSlug: null, caseSlug: null };
-  }
-  if (pathname === '/submit') {
-    return { route: 'submit', teardownSlug: null, caseSlug: null };
-  }
-  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
-    return { route: 'admin', teardownSlug: null, caseSlug: null };
-  }
-  return { route: 'radar', teardownSlug: null, caseSlug: null };
+  return typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh')
+    ? 'zh'
+    : 'en';
 }
 
+function getEffectiveIsDark(): boolean {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  const content = meta?.content ?? 'light dark';
+  if (content === 'dark') return true;
+  if (content === 'light') return false;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+const QUICK_MARKETS = ['us', 'ch', 'se', 'de', 'gb', 'jp', 'kr', 'cn', 'tw', 'hk', 'sg', 'au', 'br', 'ae', 'za'];
+
 export default function App() {
-  const [pathname, setPathname] = useState<string>(
-    () => window.location.pathname || '/',
-  );
-  const [locale, setLocale] = useState<Locale>('en');
-  const [darkMode, setDarkMode] = useState<boolean>(false);
-  const { savedIds, savedCount, isSaved, toggleSaved } = useWatchlist();
+  const [snapshot, setSnapshot] = useState<GlobalSnapshot | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('globe');
+  const [locale, setLocale] = useState<Locale>(() => readInitialLocale());
+  const [isDark, setIsDark] = useState<boolean>(() => getEffectiveIsDark());
 
-  // Auth & admin tokens kept strictly in React memory (never localStorage)
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [token, setToken] = useState<string | null>(null);
-  const [adminToken, setAdminToken] = useState<string | null>(null);
+  // Globe & chart control state
+  const [selectedCountry, setSelectedCountry] = useState<string>('jp');
+  const [regionFilter, setRegionFilter] = useState<RegionCode>('all');
+  const [channel, setChannel] = useState<ChartChannel>('paid');
+  const [genre, setGenre] = useState<GenreKey>('6007');
+  const [lens, setLens] = useState<HeatLens>('price');
+  const [autoSpin, setAutoSpin] = useState<boolean>(true);
+  const [resetSignal, setResetSignal] = useState<number>(0);
 
-  const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
-  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
-  const [commandOpen, setCommandOpen] = useState(false);
+  // Directory cross-filter
+  const [dirCountry, setDirCountry] = useState<string>('all');
 
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [analyzeState, setAnalyzeState] = useState<{
-    open: boolean;
-    storeId: string;
-    country: CountryCode;
-  }>({ open: false, storeId: '', country: 'us' });
+  // Overlays
+  const [detailApp, setDetailApp] = useState<{ app: AppMeta; countryKey: string | null } | null>(null);
+  const [cmdOpen, setCmdOpen] = useState<boolean>(false);
 
-  const { route, teardownSlug, caseSlug } = parsePath(pathname);
+  const { savedIds, savedSet, savedCount, isSaved, toggleSaved, clearSaved } = useSaved();
+  const t = COPY[locale];
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', darkMode);
-  }, [darkMode]);
-
-  // Fetch public site settings (announcement bar, featured spotlight, default storefront)
-  useEffect(() => {
-    api
-      .getSiteSettings()
-      .then((res) => setSiteSettings(res.settings))
-      .catch(() => {
-        // Non-blocking fallback
-      });
+  const loadSnapshot = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const res = await fetch('/data/global-charts.json');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as GlobalSnapshot;
+      setSnapshot(json);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Network error');
+    }
   }, []);
 
-  // Global Cmd+K / Ctrl+K shortcut for Command Palette
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setCommandOpen((prev) => !prev);
+    loadSnapshot();
+  }, [loadSnapshot]);
+
+  // Persist locale
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('paidapphunt_locale', locale);
+    } catch {
+      // ignore
+    }
+    document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
+  }, [locale]);
+
+  // Follow OS scheme & cross-tab storage changes (per Modern Web Guidance dark-mode-toggle)
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onMq = () => setIsDark(getEffectiveIsDark());
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== 'color-scheme') return;
+      const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+      if (meta) {
+        meta.content = e.newValue === 'light' || e.newValue === 'dark' ? e.newValue : 'light dark';
       }
+      setIsDark(getEffectiveIsDark());
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
-  useEffect(() => {
-    const onPopState = () => {
-      setPathname(window.location.pathname || '/');
+    mq.addEventListener('change', onMq);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      mq.removeEventListener('change', onMq);
+      window.removeEventListener('storage', onStorage);
     };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  useEffect(() => {
-    if (teardownSlug) {
-      document.title = `${teardownSlug.split(/-(?:ios|aos)-/)[0]} Teardown – PaidAppHunt`;
-      return;
+  const handleToggleTheme = () => {
+    const osDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const nextDark = !getEffectiveIsDark();
+    const target: 'light' | 'dark' = nextDark ? 'dark' : 'light';
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+    try {
+      if (nextDark === osDark) {
+        window.localStorage.removeItem('color-scheme');
+        if (meta) meta.content = 'light dark';
+      } else {
+        window.localStorage.setItem('color-scheme', target);
+        if (meta) meta.content = target;
+      }
+    } catch {
+      if (meta) meta.content = target;
     }
-    if (caseSlug) {
-      document.title = `${caseSlug} Case Study – PaidAppHunt`;
-      return;
-    }
-    const origin =
-      typeof window !== 'undefined' ? window.location.origin : undefined;
-    applyDocumentSeo(buildStaticRouteSeo(pathname, origin));
-  }, [pathname, teardownSlug, caseSlug]);
-
-  const navigate = useCallback((nextPath: string) => {
-    if (nextPath !== window.location.pathname) {
-      window.history.pushState({}, '', nextPath);
-    }
-    setPathname(nextPath);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
-
-  const handleSignOut = async () => {
-    if (token) {
-      api.logout(token).catch(() => {});
-    }
-    setUser(null);
-    setToken(null);
+    setIsDark(nextDark);
   };
 
-  const isWideWorkspace =
-    !teardownSlug &&
-    !caseSlug &&
-    (route === 'radar' || route === 'insights' || route === 'cases' || route === 'admin');
-  const showAnnouncement = Boolean(
-    siteSettings?.announcementText?.trim() && !announcementDismissed && route !== 'admin',
-  );
+  // Global ⌘K / Ctrl+K shortcut
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const metricsMap = useMemo(() => {
+    if (!snapshot) return null;
+    return computeMarketMetrics(snapshot, channel, genre, lens);
+  }, [snapshot, channel, genre, lens]);
+
+  const activeMetric = metricsMap?.get(selectedCountry) ?? metricsMap?.values().next().value ?? null;
+
+  const topPriceSummary = useMemo(() => {
+    if (!metricsMap) return [];
+    return [...metricsMap.entries()]
+      .filter(([, mm]) => !mm.isFallback && mm.avgUsd > 0)
+      .sort((a, b) => b[1].avgUsd - a[1].avgUsd)
+      .slice(0, 3)
+      .map(([k, mm]) => ({ key: k, code: mm.market.code, avgUsd: mm.avgUsd }));
+  }, [metricsMap]);
+
+  if (loadError) {
+    return (
+      <div className="app-backdrop flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
+        <h1 className="text-lg font-bold">{t.loadingError}</h1>
+        <p className="text-xs font-mono-num opacity-70">{loadError}</p>
+        <button
+          type="button"
+          onClick={loadSnapshot}
+          className="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
+          style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+        >
+          {t.retry}
+        </button>
+      </div>
+    );
+  }
+
+  if (!snapshot || !metricsMap || !activeMetric) {
+    return (
+      <div className="app-backdrop flex min-h-screen flex-col items-center justify-center gap-3 p-6">
+        <div
+          className="h-8 w-8 animate-spin rounded-full border-2 border-t-transparent"
+          style={{ borderColor: 'var(--border-strong)', borderTopColor: 'var(--accent)' }}
+        />
+        <p className="text-xs font-medium" style={{ color: 'var(--fg-muted)' }}>
+          {t.loadingTitle}
+        </p>
+      </div>
+    );
+  }
+
+  const legendLow =
+    lens === 'rating' ? t.legendLowRating : lens === 'reach' || lens === 'arcs' ? t.legendReachLow : t.legendLowPrice;
+  const legendHigh =
+    lens === 'rating' ? t.legendLowRatingHot : lens === 'reach' || lens === 'arcs' ? t.legendReachHigh : t.legendHighPrice;
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
+    <div className="app-backdrop min-h-screen flex flex-col">
       <TopBar
-        activeRoute={route}
+        activeTab={activeTab}
         locale={locale}
-        user={user}
-        onNavigate={navigate}
-        onOpenAuth={() => setAuthModalOpen(true)}
-        onSignOut={handleSignOut}
+        isDark={isDark}
+        savedCount={savedCount}
+        countryCount={snapshot.countryCount}
+        fetchedDate={snapshot.fetchedDate}
+        onSelectTab={setActiveTab}
+        onToggleLocale={() => setLocale((prev) => (prev === 'zh' ? 'en' : 'zh'))}
+        onToggleTheme={handleToggleTheme}
+        onOpenSearch={() => setCmdOpen(true)}
       />
 
-      {showAnnouncement && siteSettings && (
-        <div className="border-b border-blue-200/80 bg-blue-50/80 px-4 py-2 text-xs text-blue-950 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-100">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
-            <a
-              href={siteSettings.announcementHref || '/insights'}
-              onClick={(e) => {
-                if ((siteSettings.announcementHref || '').startsWith('/')) {
-                  e.preventDefault();
-                  navigate(siteSettings.announcementHref || '/insights');
-                }
-              }}
-              className="inline-flex items-center gap-1.5 font-medium hover:underline"
-            >
-              <span>{siteSettings.announcementText}</span>
-              <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
-            </a>
-            <button
-              type="button"
-              aria-label="Dismiss announcement"
-              onClick={() => setAnnouncementDismissed(true)}
-              className="rounded p-0.5 text-blue-700 hover:bg-blue-100 dark:text-blue-300 dark:hover:bg-blue-900/60"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
+      <main className="flex-1">
+        {activeTab === 'globe' ? (
+          <div className="relative flex flex-col lg:block lg:h-[calc(100dvh-56px)] lg:overflow-hidden overflow-x-clip">
+            {/* Compact Mobile Header Block (sits cleanly ABOVE globe canvas so the sphere is unobstructed) */}
+            <div className="lg:hidden px-4 pt-3 pb-2 space-y-2.5">
+              <div className="space-y-0.5">
+                <h1 className="text-lg font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
+                  {t.heroTitle}
+                </h1>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                  {t.heroSubtitle}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {REGION_OPTIONS.map((r) => {
+                  const active = regionFilter === r.key;
+                  return (
+                    <button
+                      key={r.key}
+                      type="button"
+                      onClick={() => setRegionFilter(r.key)}
+                      className="rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      style={{
+                        borderColor: active ? 'var(--accent)' : 'var(--border)',
+                        background: active ? 'var(--accent)' : 'var(--surface)',
+                        color: active ? 'var(--accent-fg)' : 'var(--fg-muted)',
+                      }}
+                    >
+                      {locale === 'zh' ? r.zh : r.en}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-      <main
-        className={
-          isWideWorkspace
-            ? 'w-full flex-1'
-            : 'mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 lg:px-8'
-        }
-      >
-        {teardownSlug ? (
-          <TeardownDetailView
-            slug={teardownSlug}
+            {/* Full-viewport Interactive Natural Earth 3D Globe */}
+            <div className="relative h-[380px] sm:h-[440px] lg:h-full w-full">
+              <GlobeCanvas
+                snapshot={snapshot}
+                metrics={metricsMap}
+                selectedKey={selectedCountry}
+                regionFilter={regionFilter}
+                lens={lens}
+                locale={locale}
+                isDark={isDark}
+                autoSpin={autoSpin}
+                resetSignal={resetSignal}
+                onSelectCountry={(cc) => {
+                  setSelectedCountry(cc);
+                }}
+              />
+
+              {/* Desktop Left Floating Quiet Editorial HUD */}
+              <div className="hidden lg:block pointer-events-none absolute top-6 left-6 z-20 max-w-[270px] space-y-3">
+                <div className="space-y-1">
+                  <h1
+                    className="text-2xl font-bold tracking-tight leading-snug"
+                    style={{ color: 'var(--fg)' }}
+                  >
+                    {t.heroTitle}
+                  </h1>
+                  <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                    {t.heroSubtitle}
+                  </p>
+                </div>
+
+                {/* Compact Heat Gradient Legend (single-line labels) */}
+                <div className="space-y-1">
+                  <div
+                    className="h-1.5 w-52 rounded-full"
+                    style={{
+                      background:
+                        'linear-gradient(90deg, var(--cool) 0%, var(--accent) 55%, var(--hot) 100%)',
+                    }}
+                  />
+                  <div
+                    className="flex w-52 justify-between gap-2 text-[11px] font-mono-num whitespace-nowrap"
+                    style={{ color: 'var(--fg-muted)' }}
+                  >
+                    <span>{legendLow}</span>
+                    <span>{legendHigh}</span>
+                  </div>
+                </div>
+
+                {/* Continent Quick Filter */}
+                <div className="pointer-events-auto flex flex-wrap gap-1">
+                  {REGION_OPTIONS.map((r) => {
+                    const active = regionFilter === r.key;
+                    return (
+                      <button
+                        key={r.key}
+                        type="button"
+                        onClick={() => setRegionFilter(r.key)}
+                        className="rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer"
+                        style={{
+                          borderColor: active ? 'var(--accent)' : 'var(--border)',
+                          background: active ? 'var(--accent)' : 'var(--surface)',
+                          color: active ? 'var(--accent-fg)' : 'var(--fg-muted)',
+                        }}
+                      >
+                        {locale === 'zh' ? r.zh : r.en}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Quick Jump Hot Markets */}
+                <div className="pointer-events-auto flex flex-wrap gap-1">
+                  {QUICK_MARKETS.map((cc) => {
+                    const active = selectedCountry === cc;
+                    return (
+                      <button
+                        key={cc}
+                        type="button"
+                        onClick={() => setSelectedCountry(cc)}
+                        className="rounded-md border px-1.5 py-0.5 font-mono-num text-[11px] font-semibold transition-colors cursor-pointer"
+                        style={{
+                          borderColor: active ? 'var(--fg)' : 'var(--border)',
+                          background: active ? 'var(--fg)' : 'var(--surface)',
+                          color: active ? 'var(--bg)' : 'var(--fg-muted)',
+                        }}
+                      >
+                        {cc.toUpperCase()}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Live Top 3 High-ARPU Insight (neatly wrapped inside left rail) */}
+                {topPriceSummary.length > 0 && channel !== 'free' && (
+                  <div className="text-[11px] font-mono-num leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                    <div>{locale === 'zh' ? '今日高均价 TOP3' : 'Top avg price today'}</div>
+                    <div style={{ color: 'var(--fg)' }}>
+                      {topPriceSummary.map((x) => `${x.code} $${x.avgUsd.toFixed(1)}`).join(' · ')}
+                    </div>
+                  </div>
+                )}
+
+                {/* Globe Utility Controls */}
+                <div className="pointer-events-auto flex items-center gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setAutoSpin((s) => !s)}
+                    className="glass-panel inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                    style={{ color: 'var(--fg-muted)' }}
+                  >
+                    {autoSpin ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                    {autoSpin ? t.spinPause : t.spinResume}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRegionFilter('all');
+                      setResetSignal((n) => n + 1);
+                    }}
+                    className="glass-panel inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                    style={{ color: 'var(--fg-muted)' }}
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    {t.resetView}
+                  </button>
+                </div>
+              </div>
+
+              {/* Bottom Floating Precision Dock: Channel + Category + Lens */}
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-1.5 w-[calc(100%-24px)] max-w-fit">
+                {/* Payment / Chart Type */}
+                <div className="glass-panel flex items-center gap-0.5 rounded-xl p-1 overflow-x-auto no-scrollbar whitespace-nowrap">
+                  {CHANNEL_OPTIONS.map((opt) => {
+                    const active = channel === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setChannel(opt.key)}
+                        className="rounded-lg px-2.5 py-1.5 text-xs font-medium cursor-pointer"
+                        style={{
+                          background: active ? 'var(--fg)' : 'transparent',
+                          color: active ? 'var(--bg)' : 'var(--fg-muted)',
+                        }}
+                      >
+                        {locale === 'zh' ? opt.zh : opt.en}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Canonical Category Select */}
+                <select
+                  value={genre}
+                  disabled={channel === 'free'}
+                  onChange={(e) => setGenre(e.target.value as GenreKey)}
+                  aria-label="Category"
+                  className="glass-panel rounded-xl px-2.5 py-2 text-xs font-medium outline-none cursor-pointer"
+                  style={{ color: 'var(--fg)' }}
+                >
+                  {GENRE_OPTIONS.map((g) => (
+                    <option key={g.key} value={g.key} style={{ background: 'var(--surface-solid)', color: 'var(--fg)' }}>
+                      {locale === 'zh' ? g.zh : g.en}
+                      {g.tier1Only ? ' (14)' : ''}
+                    </option>
+                  ))}
+                </select>
+
+                {/* Heat Lens Switcher */}
+                <div className="glass-panel hidden md:flex items-center gap-0.5 rounded-xl p-1 whitespace-nowrap">
+                  {LENS_OPTIONS.map((opt) => {
+                    const active = lens === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setLens(opt.key)}
+                        className="rounded-lg px-2.5 py-1.5 text-xs font-medium cursor-pointer"
+                        style={{
+                          background: active ? 'color-mix(in srgb, var(--accent) 20%, transparent)' : 'transparent',
+                          color: active ? 'var(--accent)' : 'var(--fg-muted)',
+                        }}
+                      >
+                        {locale === 'zh' ? opt.zh : opt.en}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Right Floating Big-Screen Region Card with TOP 10 Official App Icons */}
+            <div className="relative z-20 mx-3 mb-6 lg:m-0 lg:absolute lg:top-5 lg:right-5 lg:w-[392px] lg:max-h-[calc(100dvh-96px)] lg:overflow-y-auto no-scrollbar">
+              <RegionPanel
+                snapshot={snapshot}
+                metric={activeMetric}
+                locale={locale}
+                onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
+                onExploreMarket={(cc) => {
+                  setDirCountry(cc);
+                  setActiveTab('directory');
+                }}
+              />
+            </div>
+          </div>
+        ) : activeTab === 'directory' ? (
+          <DirectoryView
+            snapshot={snapshot}
             locale={locale}
-            user={user}
-            token={token}
-            isSaved={isSaved}
+            channel={channel}
+            genre={genre}
+            countryFilter={dirCountry}
+            savedSet={savedSet}
+            onChangeChannel={setChannel}
+            onChangeGenre={setGenre}
+            onChangeCountry={setDirCountry}
             onToggleSave={toggleSaved}
-            onBack={() => navigate('/')}
-            onNavigateArsenal={() => navigate('/arsenal')}
-            onRequireAuth={() => setAuthModalOpen(true)}
-            onRunLiveAudit={(storeId, country) =>
-              setAnalyzeState({ open: true, storeId, country })
-            }
-          />
-        ) : caseSlug ? (
-          <CaseStudyDetailView
-            slug={caseSlug}
-            locale={locale}
-            onBack={() => navigate('/cases')}
-            onOpenCase={(slug) => navigate(`/cases/${slug}`)}
-          />
-        ) : route === 'cases' ? (
-          <CaseStudiesView
-            locale={locale}
-            onOpenCase={(slug) => navigate(`/cases/${slug}`)}
-          />
-        ) : route === 'insights' ? (
-          <IntelligenceDashboardView
-            locale={locale}
-            onOpenTeardown={(slug) => navigate(`/teardown/${slug}`)}
-            onOpenCommandPalette={() => setCommandOpen(true)}
-            onBackToRadar={() => navigate('/')}
-          />
-        ) : route === 'teardowns' ? (
-          <TeardownsDirectoryView
-            locale={locale}
-            savedIds={savedIds}
-            savedCount={savedCount}
-            onToggleSave={toggleSaved}
-            onOpenTeardown={(slug) => navigate(`/teardown/${slug}`)}
-            onOpenAnalyze={() =>
-              setAnalyzeState({ open: true, storeId: '', country: 'us' })
-            }
-          />
-        ) : route === 'arsenal' ? (
-          <ArsenalView
-            locale={locale}
-            onOpenTeardown={(slug) => navigate(`/teardown/${slug}`)}
-          />
-        ) : route === 'digest' ? (
-          <DigestView
-            locale={locale}
-            user={user}
-            onOpenTeardown={(slug) => navigate(`/teardown/${slug}`)}
-          />
-        ) : route === 'submit' ? (
-          <SubmitPage />
-        ) : route === 'admin' ? (
-          <AdminStudioView
-            adminToken={adminToken}
-            onAdminTokenChange={setAdminToken}
-            onOpenPublicTeardown={(slug) => navigate(`/teardown/${slug}`)}
-            onSiteSettingsUpdated={(next) => {
-              setSiteSettings(next);
-              setAnnouncementDismissed(false);
-            }}
+            onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
           />
         ) : (
-          <RadarView
-            locale={locale}
-            darkMode={darkMode}
+          <SavedView
+            snapshot={snapshot}
             savedIds={savedIds}
-            savedCount={savedCount}
-            featuredAppSlug={siteSettings?.featuredAppSlug}
-            defaultCountry={siteSettings?.defaultCountry}
+            locale={locale}
             onToggleSave={toggleSaved}
-            onToggleLocale={() =>
-              setLocale((prev) => (prev === 'en' ? 'zh' : 'en'))
-            }
-            onToggleDarkMode={() => setDarkMode((prev) => !prev)}
-            onOpenTeardown={(slug) => navigate(`/teardown/${slug}`)}
-            onOpenInsights={() => navigate('/insights')}
-            onOpenCommandPalette={() => setCommandOpen(true)}
-            onOpenAnalyze={(storeId = '', country = 'us') =>
-              setAnalyzeState({ open: true, storeId, country })
-            }
+            onClearSaved={clearSaved}
+            onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
+            onGoGlobe={() => setActiveTab('globe')}
           />
         )}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-6 dark:border-slate-800 dark:bg-slate-950">
-        <div className="mx-auto flex max-w-[1520px] flex-col items-center justify-between gap-4 px-4 text-xs text-slate-500 sm:flex-row sm:px-6 lg:px-8 dark:text-slate-400">
-          <p>© 2026 PaidAppHunt (paidapphunt.icu) · Global Paid App Intelligence for Indie Builders</p>
-          <div className="flex flex-wrap items-center gap-5">
-            <a
-              href="/"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('/');
-              }}
-              className="hover:text-slate-900 dark:hover:text-white"
-            >
-              Radar
-            </a>
-            <a
-              href="/insights"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('/insights');
-              }}
-              className="hover:text-slate-900 dark:hover:text-white"
-            >
-              Insights
-            </a>
-            <a
-              href="/teardowns"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('/teardowns');
-              }}
-              className="hover:text-slate-900 dark:hover:text-white"
-            >
-              Teardowns
-            </a>
-            <a
-              href="/cases"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('/cases');
-              }}
-              className="hover:text-slate-900 dark:hover:text-white"
-            >
-              Cases
-            </a>
-            <a
-              href="/arsenal"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('/arsenal');
-              }}
-              className="hover:text-slate-900 dark:hover:text-white"
-            >
-              Arsenal
-            </a>
-            <a
-              href="/digest"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('/digest');
-              }}
-              className="hover:text-slate-900 dark:hover:text-white"
-            >
-              Digest
-            </a>
-            <a
-              href="/submit"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('/submit');
-              }}
-              className="hover:text-slate-900 dark:hover:text-white"
-            >
-              Submit App
-            </a>
-            <a
-              href="/admin"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate('/admin');
-              }}
-              className="hover:text-slate-900 dark:hover:text-white"
-            >
-              Admin
-            </a>
-            <a
-              href="/sitemap.xml"
-              className="hover:text-slate-900 dark:hover:text-white"
-            >
-              Sitemap
-            </a>
-          </div>
-        </div>
-      </footer>
+      <AppDetailDialog
+        app={detailApp?.app ?? null}
+        contextCountryKey={detailApp?.countryKey ?? null}
+        snapshot={snapshot}
+        locale={locale}
+        isSaved={detailApp ? isSaved(detailApp.app.id) : false}
+        onToggleSave={toggleSaved}
+        onFlyToCountry={(cc) => {
+          setSelectedCountry(cc);
+          setActiveTab('globe');
+        }}
+        onClose={() => setDetailApp(null)}
+      />
 
       <CommandPalette
-        open={commandOpen}
+        open={cmdOpen}
+        snapshot={snapshot}
         locale={locale}
-        darkMode={darkMode}
-        onClose={() => setCommandOpen(false)}
-        onNavigate={navigate}
-        onToggleDarkMode={() => setDarkMode((prev) => !prev)}
-        onToggleLocale={() => setLocale((prev) => (prev === 'en' ? 'zh' : 'en'))}
-        onOpenAnalyze={() => setAnalyzeState({ open: true, storeId: '', country: 'us' })}
-      />
-
-      <AuthModal
-        open={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        onAuthenticated={(authUser, authToken) => {
-          setUser(authUser);
-          setToken(authToken);
+        onClose={() => setCmdOpen(false)}
+        onPickCountry={(cc) => {
+          setSelectedCountry(cc);
+          setActiveTab('globe');
         }}
-      />
-
-      <AnalyzeAppModal
-        open={analyzeState.open}
-        defaultStoreId={analyzeState.storeId}
-        defaultCountry={analyzeState.country}
-        onClose={() => setAnalyzeState((prev) => ({ ...prev, open: false }))}
-        onGenerated={(slug) => navigate(`/teardown/${slug}`)}
+        onPickApp={(app) => setDetailApp({ app, countryKey: null })}
       />
     </div>
   );
