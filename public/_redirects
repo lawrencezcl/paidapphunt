@@ -1,1 +1,4 @@
+# Static assets in /market/* and /app/* (build-time SSG output) are served by
+# Cloudflare Pages before this file is consulted — no rules needed for them.
+# SPA fallback for everything else:
 /* /index.html 200
