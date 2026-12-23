@@ -171,7 +171,7 @@ function pageHead({ title, description, canonicalPath, jsonLd, ogImage }) {
 
 function pageFooter(dataDate, marketLinks) {
   const marketList = marketLinks
-    .map(({ code, en }) => `<a href="/market/${code}">${escapeHtml(en)}</a>`)
+    .map(({ code, en }) => `<a href="/market/${code}/">${escapeHtml(en)}</a>`)
     .join('\n      ');
   return `<footer class="markets">
       <div class="label">All 40 country hubs</div>
@@ -268,7 +268,7 @@ for (const [code, market] of marketEntries) {
     `Daily Apple App Store Top Paid chart for ${countryName}: the ${MARKET_TOP_N} best-selling paid iPhone apps with local prices in ${currency}, ratings, and day-over-day rank changes. Updated ${dataDate}.`,
     158,
   );
-  const canonicalPath = `/market/${code}`;
+  const canonicalPath = `/market/${code}/`;
 
   const rowsHtml = topRows
     .map((row) => {
@@ -281,7 +281,7 @@ for (const [code, market] of marketEntries) {
         : '—';
       return `        <tr>
           <td class="rank">#${row.r}</td>
-          <td><div class="app-cell">${icon}<div><a href="/app/${row.id}">${escapeHtml(name)}</a><div class="dev">${escapeHtml(developer)}</div></div></div></td>
+          <td><div class="app-cell">${icon}<div><a href="/app/${row.id}/">${escapeHtml(name)}</a><div class="dev">${escapeHtml(developer)}</div></div></div></td>
           <td class="price">${escapeHtml(row.p ?? '—')}</td>
           <td class="rating">${rating}</td>
           <td>${rankDeltaLabel(row.d)}</td>
@@ -385,7 +385,7 @@ for (const appId of topAppIds) {
   if (!app) continue;
   const footprint = appFootprint.get(appId) || new Map();
   const occurrenceCount = paidOccurrences.get(appId) || 0;
-  const canonicalPath = `/app/${appId}`;
+  const canonicalPath = `/app/${appId}/`;
 
   const countryCount = footprint.size;
   const usPrices = [...footprint.values()].map((f) => Number(f.usd)).filter((n) => Number.isFinite(n) && n > 0);
@@ -404,7 +404,7 @@ for (const appId of topAppIds) {
     .map(([code, f]) => {
       const m = markets[code];
       return `        <tr>
-          <td><a href="/market/${code}">${escapeHtml(m ? m.en : code)}</a></td>
+          <td><a href="/market/${code}/">${escapeHtml(m ? m.en : code)}</a></td>
           <td class="rank">#${f.rank}</td>
           <td class="price">${escapeHtml(f.price ?? '—')}</td>
         </tr>`;
@@ -512,8 +512,8 @@ ${pageFooter(dataDate, marketLinks)}`;
 const sitemapEntries = [
   { path: '/', priority: '1.0', changefreq: 'daily' },
   { path: '/submit', priority: '0.7', changefreq: 'monthly' },
-  ...marketEntries.map(([code]) => ({ path: `/market/${code}`, priority: '0.8', changefreq: 'daily' })),
-  ...topAppIds.map((id) => ({ path: `/app/${id}`, priority: '0.6', changefreq: 'daily' })),
+  ...marketEntries.map(([code]) => ({ path: `/market/${code}/`, priority: '0.8', changefreq: 'daily' })),
+  ...topAppIds.map((id) => ({ path: `/app/${id}/`, priority: '0.6', changefreq: 'daily' })),
 ];
 
 const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -522,6 +522,7 @@ ${sitemapEntries
   .map(
     ({ path: p, priority, changefreq }) => `  <url>
     <loc>${escapeXml(`${SITE_URL}${p === '/' ? '/' : p}`)}</loc>
+    <!-- trailing slash kept to match Cloudflare Pages 308 redirect target (canonical unification) -->
     <lastmod>${escapeXml(dataDate)}</lastmod>
     <changefreq>${changefreq}</changefreq>
     <priority>${priority}</priority>
