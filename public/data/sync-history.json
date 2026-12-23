@@ -1,5 +1,75 @@
 [
   {
+    "date": "2026-12-23",
+    "fetchedAt": "2026-12-23T08:25:03.294Z",
+    "durationMs": 32742,
+    "countryCount": 40,
+    "feedsOk": 324,
+    "feedsTotal": 324,
+    "totalRows": 3640,
+    "uniqueApps": 1346,
+    "newEntries": 835,
+    "rankMovers": 1568,
+    "hasBaseline": true,
+    "avgPaidUsd": 4.71,
+    "topRisers": [
+      {
+        "id": "6757082762",
+        "name": "DartStreak",
+        "countryCode": "AT",
+        "chartKey": "paid:all",
+        "rank": 4,
+        "delta": 10,
+        "priceLabel": "4,99 €"
+      },
+      {
+        "id": "6760676546",
+        "name": "Very Good Camera",
+        "countryCode": "FI",
+        "chartKey": "paid:6008",
+        "rank": 1,
+        "delta": 8,
+        "priceLabel": "9,99 €"
+      },
+      {
+        "id": "1248033433",
+        "name": "Kingdom Rush Vengeance TD Game",
+        "countryCode": "VN",
+        "chartKey": "paid:all",
+        "rank": 7,
+        "delta": 8,
+        "priceLabel": "29.000đ"
+      },
+      {
+        "id": "6822194774",
+        "name": "TypeDraw: Your Notebook",
+        "countryCode": "ID",
+        "chartKey": "paid:6007",
+        "rank": 1,
+        "delta": 7,
+        "priceLabel": "Rp 99ribu"
+      },
+      {
+        "id": "6756007860",
+        "name": "LifeGraph: Keep in Touch",
+        "countryCode": "CN",
+        "chartKey": "paid:6000",
+        "rank": 2,
+        "delta": 7,
+        "priceLabel": "¥6.00"
+      },
+      {
+        "id": "596026805",
+        "name": "PhotoPills",
+        "countryCode": "MX",
+        "chartKey": "paid:6008",
+        "rank": 3,
+        "delta": 7,
+        "priceLabel": "$229.00"
+      }
+    ]
+  },
+  {
     "date": "2026-12-22",
     "fetchedAt": "2026-12-22T14:28:15.455Z",
     "durationMs": 34323,
