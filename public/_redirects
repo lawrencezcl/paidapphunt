@@ -1,11 +1,4 @@
 # Static SSG pages (/market/*, /app/*, /category/*, /tag/*, /teardown/*, /about/)
-# are served directly by Cloudflare Pages before this file is consulted.
-# Unknown paths fall through to dist/404.html with a real HTTP 404 status.
-# Only true client-side SPA routes are rewritten to /index.html:
-/submit /index.html 200
-/submit/ /index.html 200
-/search /index.html 200
-/search/ /index.html 200
-/search/* /index.html 200
-/saved /index.html 200
-/saved/ /index.html 200
+# and SPA entrypoints (/submit.html, /search.html, /saved.html) are served
+# directly by Cloudflare Pages with real HTTP 200 status.
+# Unknown paths fall through to dist/404.html with real HTTP 404 status.

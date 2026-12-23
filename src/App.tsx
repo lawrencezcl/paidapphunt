@@ -81,6 +81,9 @@ function parseRouteFromLocation(pathname: string, search: string): ParsedRoute {
   if (submitEnabled() && cleanPath === '/submit') {
     return { tab: 'submit', teardownSlug: null, searchQuery: '', searchTag: '' };
   }
+  if (cleanPath === '/saved') {
+    return { tab: 'saved', teardownSlug: null, searchQuery: '', searchTag: '' };
+  }
   if (cleanPath === '/teardown') {
     return { tab: 'teardowns', teardownSlug: null, searchQuery: '', searchTag: '' };
   }
@@ -303,6 +306,8 @@ export default function App() {
       setActiveTab(tab);
       if (tab === 'submit') {
         pushUrlIfChanged('/submit');
+      } else if (tab === 'saved') {
+        pushUrlIfChanged('/saved');
       } else if (tab === 'teardowns') {
         setActiveTeardownSlug(null);
         pushUrlIfChanged('/teardown/');

@@ -2174,14 +2174,58 @@ ${teardownDocs
 }
 
 // ---------------------------------------------------------------------------
-// Inject semantic static fallback HTML inside <div id="root"> of dist/index.html
-// so non-JS crawlers & AI retrievers immediately see headings & real links,
-// while React createRoot cleanly replaces it on mount (PAH-R06).
+// Emit direct SPA HTML entrypoints for /submit, /search, /saved so Cloudflare
+// Pages returns real HTTP 200 without 308 -> / redirects from _redirects.
 // ---------------------------------------------------------------------------
 const indexHtmlPath = path.join(DIST_DIR, 'index.html');
 if (fs.existsSync(indexHtmlPath)) {
-  const indexHtml = fs.readFileSync(indexHtmlPath, 'utf8');
-  if (indexHtml.includes('<div id="root"></div>')) {
+  const baseSpaHtml = fs.readFileSync(indexHtmlPath, 'utf8');
+  const spaRoutes = [
+    {
+      file: 'submit.html',
+      title: '提交你的付费 App · 免费排队与定制拆解 · PaidAppHunt',
+      description: '向 PaidAppHunt 提交你的付费 iOS App：加入免费人工审核队列（挂徽章可加速），或邮件预约定制万字深度拆解。',
+      canonical: `${SITE_URL}/submit`,
+      robots: 'index,follow',
+      heading: '提交你的付费 App',
+    },
+    {
+      file: 'search.html',
+      title: '全站搜索 · 40 国付费 App、标签与深度拆解 · PaidAppHunt',
+      description: '搜索 40 国 App Store 付费榜应用、60 个细分场景标签与中文深度拆解文章。',
+      canonical: `${SITE_URL}/search`,
+      robots: 'noindex,follow',
+      heading: '全站搜索',
+    },
+    {
+      file: 'saved.html',
+      title: '我的收藏夹 · 本地异动追踪与并排对比 · PaidAppHunt',
+      description: '免登录保存在浏览器的付费 App 收藏夹，支持排名/版本/价格异动追踪与 2–3 款并排对比。',
+      canonical: `${SITE_URL}/saved`,
+      robots: 'noindex,follow',
+      heading: '我的收藏夹',
+    },
+  ];
+  for (const r of spaRoutes) {
+    let routeHtml = baseSpaHtml
+      .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(r.title)}</title>`)
+      .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/, `<meta name="description" content="${escapeHtml(r.description)}" />`)
+      .replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/, `<meta name="robots" content="${escapeHtml(r.robots)}" />`)
+      .replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/, `<link rel="canonical" href="${escapeHtml(r.canonical)}" />`)
+      .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/, `<meta property="og:title" content="${escapeHtml(r.title)}" />`)
+      .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/, `<meta property="og:description" content="${escapeHtml(r.description)}" />`)
+      .replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/, `<meta property="og:url" content="${escapeHtml(r.canonical)}" />`)
+      .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/, `<meta name="twitter:title" content="${escapeHtml(r.title)}" />`)
+      .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/, `<meta name="twitter:description" content="${escapeHtml(r.description)}" />`)
+      .replace(/<div id="root"><\/div>/, `<div id="root"><main style="max-width:720px;margin:0 auto;padding:32px 20px;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;"><h1>${escapeHtml(r.heading)}</h1><p>${escapeHtml(r.description)}</p><p><a href="/">返回首页</a> · <a href="/teardown/">深度拆解</a> · <a href="/about/">关于 / 隐私 / 免责</a></p></main></div>`);
+    fs.writeFileSync(path.join(DIST_DIR, r.file), routeHtml, 'utf8');
+  }
+  console.log('build-static: wrote SPA route entrypoints submit.html, search.html, saved.html');
+
+  // Inject semantic static fallback HTML inside <div id="root"> of dist/index.html
+  // so non-JS crawlers & AI retrievers immediately see headings & real links,
+  // while React createRoot cleanly replaces it on mount (PAH-R06).
+  if (baseSpaHtml.includes('<div id="root"></div>')) {
     const featuredTds = teardownDocs
       .slice(0, 6)
       .map((d) => `<li><a href="/teardown/${d.slug}/">${escapeHtml(d.title)}</a></li>`)
@@ -2217,7 +2261,7 @@ if (fs.existsSync(indexHtmlPath)) {
         </section>
       </main>
     </div>`;
-    fs.writeFileSync(indexHtmlPath, indexHtml.replace('<div id="root"></div>', staticFallback), 'utf8');
+    fs.writeFileSync(indexHtmlPath, baseSpaHtml.replace('<div id="root"></div>', staticFallback), 'utf8');
     console.log('build-static: injected semantic static fallback into dist/index.html');
   }
 }
