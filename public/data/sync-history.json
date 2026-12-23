@@ -1,26 +1,58 @@
 [
   {
     "date": "2026-12-23",
-    "fetchedAt": "2026-12-23T08:25:03.294Z",
-    "durationMs": 32742,
+    "fetchedAt": "2026-12-23T12:46:12.989Z",
+    "durationMs": 510605,
     "countryCount": 40,
-    "feedsOk": 324,
-    "feedsTotal": 324,
-    "totalRows": 3640,
-    "uniqueApps": 1346,
-    "newEntries": 835,
-    "rankMovers": 1568,
+    "feedsOk": 668,
+    "feedsTotal": 668,
+    "categoryFeeds": 560,
+    "totalRows": 75784,
+    "uniqueApps": 11509,
+    "newEntries": 36834,
+    "rankMovers": 2358,
     "hasBaseline": true,
-    "avgPaidUsd": 4.71,
+    "avgPaidUsd": 5.98,
+    "paidAllAvgRows": 500,
+    "paidAllGte500": 40,
+    "paidAllGte200": 40,
+    "amtCountries": 0,
     "topRisers": [
       {
         "id": "6757082762",
         "name": "DartStreak",
         "countryCode": "AT",
         "chartKey": "paid:all",
-        "rank": 4,
-        "delta": 10,
+        "rank": 3,
+        "delta": 11,
         "priceLabel": "4,99 €"
+      },
+      {
+        "id": "596026805",
+        "name": "PhotoPills",
+        "countryCode": "MX",
+        "chartKey": "paid:6008",
+        "rank": 1,
+        "delta": 9,
+        "priceLabel": "$229.00"
+      },
+      {
+        "id": "1234266367",
+        "name": "iDrumTune Precision Drum Tuner",
+        "countryCode": "HK",
+        "chartKey": "paid:6011",
+        "rank": 1,
+        "delta": 9,
+        "priceLabel": "HK$ 98.00"
+      },
+      {
+        "id": "1500098830",
+        "name": "Video Master Pro",
+        "countryCode": "DE",
+        "chartKey": "paid:6008",
+        "rank": 1,
+        "delta": 8,
+        "priceLabel": "3,99 €"
       },
       {
         "id": "6760676546",
@@ -32,40 +64,13 @@
         "priceLabel": "9,99 €"
       },
       {
-        "id": "1248033433",
-        "name": "Kingdom Rush Vengeance TD Game",
-        "countryCode": "VN",
-        "chartKey": "paid:all",
-        "rank": 7,
-        "delta": 8,
-        "priceLabel": "29.000đ"
-      },
-      {
-        "id": "6822194774",
-        "name": "TypeDraw: Your Notebook",
-        "countryCode": "ID",
-        "chartKey": "paid:6007",
-        "rank": 1,
-        "delta": 7,
-        "priceLabel": "Rp 99ribu"
-      },
-      {
-        "id": "6756007860",
-        "name": "LifeGraph: Keep in Touch",
-        "countryCode": "CN",
-        "chartKey": "paid:6000",
+        "id": "6835619709",
+        "name": "On Pace: Steps vs Average",
+        "countryCode": "IN",
+        "chartKey": "paid:6013",
         "rank": 2,
-        "delta": 7,
-        "priceLabel": "¥6.00"
-      },
-      {
-        "id": "596026805",
-        "name": "PhotoPills",
-        "countryCode": "MX",
-        "chartKey": "paid:6008",
-        "rank": 3,
-        "delta": 7,
-        "priceLabel": "$229.00"
+        "delta": 8,
+        "priceLabel": "₹ 99"
       }
     ]
   },

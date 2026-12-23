@@ -506,6 +506,248 @@ ${pageFooter(dataDate, marketLinks)}`;
 }
 
 // ---------------------------------------------------------------------------
+// APPENDIX v2.1 — per-country Top 500 deeplink + category hub pages
+// (purely additive: existing sections above are untouched)
+// ---------------------------------------------------------------------------
+
+const SPA_MARKET_DEEPLINK = (cc) => `/?market=${cc}&limit=500`;
+const CATEGORY_HUB_TOP_N = 50;
+const CATEGORY_GENRES_SSG = [
+  { id: '6007', slug: 'productivity', name: 'Productivity' },
+  { id: '6002', slug: 'utilities', name: 'Utilities' },
+  { id: '6008', slug: 'photo-video', name: 'Photo & Video' },
+  { id: '6013', slug: 'health-fitness', name: 'Health & Fitness' },
+  { id: '6000', slug: 'business', name: 'Business' },
+  { id: '6015', slug: 'finance', name: 'Finance' },
+  { id: '6011', slug: 'music', name: 'Music' },
+  { id: '6017', slug: 'education', name: 'Education' },
+  { id: '6014', slug: 'games', name: 'Games' },
+  { id: '6016', slug: 'entertainment', name: 'Entertainment' },
+  { id: '6012', slug: 'lifestyle', name: 'Lifestyle' },
+  { id: '6018', slug: 'books', name: 'Books' },
+  { id: '6005', slug: 'social-networking', name: 'Social Networking' },
+  { id: '6001', slug: 'weather', name: 'Weather' },
+];
+
+// ---------------------------------------------------------------------------
+// Category hub pages: /category/<slug>/
+// Cross-40-country rollup of one paid category chart, ranked by country count.
+// ---------------------------------------------------------------------------
+
+const categoryHubUrls = [];
+
+function categoryDirectoryRows(genreId) {
+  const perApp = new Map(); // id -> { countries: Set, bestRank, priceLabels, usd }
+  for (const [code, market] of marketEntries) {
+    const rows = (market.charts || {})[`paid:${genreId}`] || [];
+    for (const row of rows || []) {
+      const id = String(row.id);
+      let rec = perApp.get(id);
+      if (!rec) {
+        rec = { countries: new Set(), bestRank: Infinity, priceLabels: [], usd: [] };
+        perApp.set(id, rec);
+      }
+      rec.countries.add(code);
+      if (Number(row.r) < rec.bestRank) rec.bestRank = Number(row.r);
+      if (row.p && !rec.priceLabels.includes(row.p)) rec.priceLabels.push(row.p);
+      if (Number(row.usd) > 0) rec.usd.push(Number(row.usd));
+    }
+  }
+  return [...perApp.entries()]
+    .map(([id, rec]) => ({
+      id,
+      countryCount: rec.countries.size,
+      bestRank: rec.bestRank,
+      minUsd: rec.usd.length ? Math.min(...rec.usd) : null,
+      maxUsd: rec.usd.length ? Math.max(...rec.usd) : null,
+    }))
+    .sort((a, b) => b.countryCount - a.countryCount || a.bestRank - b.bestRank)
+    .slice(0, CATEGORY_HUB_TOP_N);
+}
+
+let categoryPagesWritten = 0;
+for (const genre of CATEGORY_GENRES_SSG) {
+  const directoryRows = categoryDirectoryRows(genre.id);
+  if (directoryRows.length === 0) continue;
+  const canonicalPath = `/category/${genre.slug}/`;
+  categoryHubUrls.push({ path: canonicalPath, priority: '0.7', changefreq: 'daily' });
+
+  const title = `Top Paid ${genre.name} Apps Across 40 Countries · PaidAppHunt`;
+  const description = clampText(
+    `The most-charted paid ${genre.name} iOS apps on Apple App Store Top Paid category charts across 40 countries, ranked by country coverage. Updated ${dataDate}.`,
+    158,
+  );
+  const leadApp = apps[directoryRows[0].id];
+  const ogImage = leadApp && leadApp.icon ? leadApp.icon : undefined;
+
+  const rowsHtml = directoryRows
+    .map((rec, i) => {
+      const app = apps[rec.id];
+      const name = app ? app.name : `App ${rec.id}`;
+      const developer = app ? app.developer : '';
+      const icon = app && app.icon ? `<img src="${escapeHtml(app.icon)}" alt="" loading="lazy" />` : '';
+      const rating = app && app.rating
+        ? `${app.rating.toFixed(1)}★ <span class="count">${Intl.NumberFormat('en').format(app.ratingCount || 0)}</span>`
+        : '—';
+      const usdRange =
+        rec.minUsd !== null && rec.maxUsd !== null
+          ? rec.minUsd === rec.maxUsd
+            ? `~$${rec.minUsd.toFixed(2)}`
+            : `~$${rec.minUsd.toFixed(2)}–${rec.maxUsd.toFixed(2)}`
+          : '—';
+      return `        <tr>
+          <td class="rank">${i + 1}</td>
+          <td><div class="app-cell">${icon}<div><a href="/app/${rec.id}/">${escapeHtml(name)}</a><div class="dev">${escapeHtml(developer)}</div></div></div></td>
+          <td>${rec.countryCount} / 40</td>
+          <td class="price">${usdRange}</td>
+          <td class="rating">${rating}</td>
+        </tr>`;
+    })
+    .join('\n');
+
+  const itemList = directoryRows.slice(0, 25).map((rec, i) => ({
+    '@type': 'ListItem',
+    position: i + 1,
+    name: apps[rec.id] ? apps[rec.id].name : `App ${rec.id}`,
+    url: `${SITE_URL}/app/${rec.id}/`,
+  }));
+
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebPage',
+        name: title,
+        url: `${SITE_URL}${canonicalPath}`,
+        description,
+        inLanguage: 'en',
+        dateModified: dataDate,
+        isPartOf: { '@type': 'WebSite', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+        about: { '@type': 'Thing', name: `${genre.name} Paid iOS Apps` },
+      },
+      {
+        '@type': 'ItemList',
+        name: `Top Paid ${genre.name} Apps across 40 countries — ${dataDate}`,
+        numberOfItems: itemList.length,
+        itemListElement: itemList,
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: `${genre.name} Category Hub`, item: `${SITE_URL}${canonicalPath}` },
+        ],
+      },
+    ],
+  };
+
+  const marketChipLinks = marketEntries
+    .slice(0, 12)
+    .map(([code, m]) => `<li><a href="/market/${code}/">${escapeHtml(m.en || code)}</a></li>`)
+    .join('');
+
+  const html = `${pageHead({ title, description, canonicalPath, jsonLd, ogImage })}
+      <h1>Top Paid ${escapeHtml(genre.name)} Apps · ${directoryRows.length}-Country Rollup</h1>
+      <p class="subtitle">Paid ${escapeHtml(genre.name)} apps ranked by how many of the 40 tracked App Store storefronts they chart on (Apple category <code>id${escapeHtml(genre.id)}</code>).</p>
+      <p class="meta-line">Data updated ${escapeHtml(dataDate)} · best category rank breaks ties</p>
+      <table>
+        <thead>
+          <tr><th>#</th><th>App</th><th>Countries</th><th>USD est.</th><th>Rating</th></tr>
+        </thead>
+        <tbody>
+${rowsHtml}
+        </tbody>
+      </table>
+      <ul class="chips">${marketChipLinks}</ul>
+      <a class="cta" href="/">Browse all 14 category hubs on the interactive globe →</a>
+${pageFooter(dataDate, marketLinks)}`;
+
+  const dir = path.join(DIST_DIR, 'category', genre.slug);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'index.html'), html, 'utf8');
+  categoryPagesWritten += 1;
+}
+
+// A small index page linking all category hubs, for crawlability
+if (categoryHubUrls.length > 0) {
+  const canonicalPath = '/category/';
+  categoryHubUrls.push({ path: canonicalPath, priority: '0.5', changefreq: 'daily' });
+  const links = CATEGORY_GENRES_SSG.filter((g) => categoryHubUrls.some((u) => u.path === `/category/${g.slug}/`))
+    .map((g) => `<li><a href="/category/${g.slug}/">Top Paid ${escapeHtml(g.name)} Apps</a> — 40-country rollup</li>`)
+    .join('\n      ');
+  const title = 'App Store Paid Category Hubs · 14 Genres × 40 Countries · PaidAppHunt';
+  const description = clampText(
+    `Directory of PaidAppHunt's 14 paid-app category hubs: cross-country Top Paid rollups for Productivity, Utilities, Photo & Video, Games and more, each covering 40 App Store storefronts.`,
+    158,
+  );
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebPage',
+        name: title,
+        url: `${SITE_URL}${canonicalPath}`,
+        description,
+        inLanguage: 'en',
+        dateModified: dataDate,
+        isPartOf: { '@type': 'WebSite', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: 'Category Hubs', item: `${SITE_URL}${canonicalPath}` },
+        ],
+      },
+    ],
+  };
+  const html = `${pageHead({ title, description, canonicalPath, jsonLd })}
+      <h1>Paid App Category Hubs</h1>
+      <p class="subtitle">14 App Store categories · per-genre Top Paid rollups across 40 countries</p>
+      <p class="meta-line">Data updated ${escapeHtml(dataDate)}</p>
+      <ul>
+      ${links}
+      </ul>
+      <a class="cta" href="/">Open the interactive 40-country globe →</a>
+${pageFooter(dataDate, marketLinks)}`;
+  fs.writeFileSync(path.join(DIST_DIR, 'category', 'index.html'), html, 'utf8');
+  categoryPagesWritten += 1;
+}
+
+// ---------------------------------------------------------------------------
+// Market pages Top-500 annotation (additive rewrite of dist output only)
+// ---------------------------------------------------------------------------
+let marketPagesAnnotated = 0;
+for (const [code, market] of marketEntries) {
+  const paidAll = (market.charts && market.charts['paid:all']) || [];
+  const chartDepth = paidAll.length;
+  if (chartDepth <= MARKET_TOP_N) continue;
+  const marketHtmlPath = path.join(DIST_DIR, 'market', code, 'index.html');
+  if (!fs.existsSync(marketHtmlPath)) continue;
+  let html = fs.readFileSync(marketHtmlPath, 'utf8');
+
+  const countryName = market.en || code;
+  const countryCode = String(market.code || code).toUpperCase();
+  const note = `      <p class="meta-line">Full chart depth: ${chartDepth} paid apps tracked for ${escapeHtml(countryName)} (${countryCode}) — snapshot ${escapeHtml(dataDate)}.</p>
+      <a class="cta deep-link" href="/?market=${code}&limit=500">View the full ${chartDepth}-app chart in the interactive app →</a>
+`;
+  const anchor = 'Open the interactive 40-country globe →</a>';
+  const anchorIdx = html.indexOf(anchor);
+  if (anchorIdx === -1) continue;
+  const insertPos = anchorIdx + anchor.length + 1;
+  html = html.slice(0, insertPos) + note + html.slice(insertPos);
+  fs.writeFileSync(marketHtmlPath, html, 'utf8');
+  marketPagesAnnotated += 1;
+}
+
+// Extra JSON-LD for market pages: richer ItemList via deeplink URLs
+// (handled above by annotation; deep links pass ?market=<cc>&limit=500 to SPA)
+
+console.log(
+  `build-static appendix: wrote ${categoryPagesWritten} category hub pages, annotated ${marketPagesAnnotated} market pages with deep links`,
+);
+
+// ---------------------------------------------------------------------------
 // sitemap.xml
 // ---------------------------------------------------------------------------
 
@@ -514,6 +756,7 @@ const sitemapEntries = [
   { path: '/submit', priority: '0.7', changefreq: 'monthly' },
   ...marketEntries.map(([code]) => ({ path: `/market/${code}/`, priority: '0.8', changefreq: 'daily' })),
   ...topAppIds.map((id) => ({ path: `/app/${id}/`, priority: '0.6', changefreq: 'daily' })),
+  ...categoryHubUrls,
 ];
 
 const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>

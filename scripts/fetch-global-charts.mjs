@@ -6,9 +6,21 @@ import path from 'node:path';
  *
  * Pulls live RSS rankings across 40 countries spanning 6 continents,
  * normalized by canonical Apple genreId (avoiding localized genre names),
- * enriched with official 512px icons, screenshots, ratings, sizes & release
- * dates via iTunes Lookup (with per-storefront fallback for local-only apps),
- * and diffs against the previous daily snapshot for real rankDelta / ratingDelta.
+ * enriched with official 512px icons, ratings, sizes & release dates via
+ * iTunes Lookup (with per-storefront fallback for local-only apps), and
+ * diffs against the previous daily snapshot for real rankDelta / ratingDelta.
+ *
+ * v2.1 (data layer upgrade):
+ *   - Per-country Top-500 paid charts. Apple's public endpoints cap a single
+ *     feed at ~100 rows, so `paid:all` is assembled as a merge:
+ *       1. Authoritative Top ~100 from itunes.apple.com RSS (exact ranks).
+ *       2. Tail up to 500 built from the 14 per-country category feeds plus,
+ *       3. when reachable, rss.applemarketingtools.com/api/v2 with limit=500
+ *          (tried first; falls back silently where the endpoint 500s).
+ *     Tail ranks are calibrated estimates (genre-anchored interpolation) and
+ *     the per-country composition is recorded in payload.paidAllStats.
+ *   - Per-country category coverage: every country now fetches all 14 paid
+ *     category charts (paid:<genreId>), previously Tier-1 markets only / 8.
  */
 
 export const COUNTRIES = [
@@ -59,25 +71,36 @@ export const COUNTRIES = [
   { code: 'nz', iso: '554', region: 'apac', zh: '新西兰', en: 'New Zealand', lat: -40.9, lon: 174.9, cur: 'NZD' },
 ];
 
-export const CORE_CHARTS = [
-  { key: 'paid:all', feed: 'toppaidapplications', genre: null, limit: 15 },
-  { key: 'grossing:all', feed: 'topgrossingapplications', genre: null, limit: 15 },
-  { key: 'paid:6007', feed: 'toppaidapplications', genre: '6007', limit: 10 }, // Productivity
-  { key: 'paid:6002', feed: 'toppaidapplications', genre: '6002', limit: 10 }, // Utilities
-  { key: 'paid:6008', feed: 'toppaidapplications', genre: '6008', limit: 10 }, // Photo & Video
-  { key: 'paid:6013', feed: 'toppaidapplications', genre: '6013', limit: 10 }, // Health & Fitness
+/**
+ * The 14 paid category charts fetched for EVERY country (40 x 14 = 560 feeds).
+ * Also the union pool that extends each country's paid:all chart to Top 500.
+ */
+export const CATEGORY_GENRES = [
+  { id: '6007', name: 'Productivity' },
+  { id: '6002', name: 'Utilities' },
+  { id: '6008', name: 'Photo & Video' },
+  { id: '6013', name: 'Health & Fitness' },
+  { id: '6000', name: 'Business' },
+  { id: '6015', name: 'Finance' },
+  { id: '6011', name: 'Music' },
+  { id: '6017', name: 'Education' },
+  { id: '6014', name: 'Games' },
+  { id: '6016', name: 'Entertainment' },
+  { id: '6012', name: 'Lifestyle' },
+  { id: '6018', name: 'Books' },
+  { id: '6005', name: 'Social Networking' },
+  { id: '6001', name: 'Weather' },
 ];
 
 export const TIER1_MARKETS = new Set(['us', 'jp', 'de', 'gb', 'fr', 'ch', 'se', 'cn', 'tw', 'hk', 'kr', 'br', 'au', 'sg']);
 
-export const EXTRA_CHARTS = [
-  { key: 'paid:6000', feed: 'toppaidapplications', genre: '6000', limit: 10 }, // Business
-  { key: 'paid:6015', feed: 'toppaidapplications', genre: '6015', limit: 10 }, // Finance
-  { key: 'paid:6011', feed: 'toppaidapplications', genre: '6011', limit: 10 }, // Music
-  { key: 'paid:6017', feed: 'toppaidapplications', genre: '6017', limit: 10 }, // Education
-  { key: 'grossing:6007', feed: 'topgrossingapplications', genre: '6007', limit: 10 },
-  { key: 'free:all', feed: 'topfreeapplications', genre: null, limit: 10 },
-];
+const PAID_ALL_DEPTH = 500; // target rows per country paid:all chart (as available)
+const RSS_LIMIT = 200; // request width; Apple RSS returns at most ~100-200 rows per feed
+const GENRE_CHART_ROWS = 100; // rows stored per per-country category chart
+const FEED_CONCURRENCY = 4; // conservative: avoids Apple RSS throttling observed at 8+
+const FEED_PACING_MS = [250, 150]; // random delay window between individual requests per worker
+const ENRICH_BUDGET = 6000; // max unique apps fully enriched via iTunes Lookup
+const MAX_JSON_BYTES = 15 * 1024 * 1024; // snapshot size guard
 
 // Approximate static FX table to USD for cross-market comparability (updated periodically; local price string is always preserved verbatim)
 const FX_TO_USD = {
@@ -116,6 +139,29 @@ async function fetchJson(url, timeoutMs = 10000) {
   return null;
 }
 
+/** Raw XML fetch (Apple RSS /xml variant). Returns text or null. */
+async function fetchXml(url, timeoutMs = 12000) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: 'application/xml', 'User-Agent': 'PaidAppHunt/2.0' },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        if (attempt === 0 && res.status >= 500) {
+          await new Promise((r) => setTimeout(r, 300));
+          continue;
+        }
+        return null;
+      }
+      return await res.text();
+    } catch {
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+  return null;
+}
+
 function toUsd(amount, currency) {
   const n = Number(amount);
   if (!Number.isFinite(n) || n <= 0) return 0;
@@ -141,12 +187,68 @@ async function runPool(items, concurrency, worker) {
   return results;
 }
 
+/** Minimal XML text extraction (Apple RSS feeds are flat <entry> structures). */
+function xmlEntries(xmlText) {
+  const out = [];
+  const entryBlocks = xmlText.split(/<entry>/).slice(1);
+  for (const block of entryBlocks) {
+    const body = block.split('</entry>')[0] || '';
+    const pick = (tag) => {
+      const m = body.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`));
+      if (!m) return '';
+      return String(m[1])
+        .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .trim();
+    };
+    const idMatch = body.match(/<id[^>]*>([^<]*)<\/id>/);
+    const imIdMatch = body.match(/im:id="(\d+)"/);
+    const priceMatch = body.match(/<im:price[^>]*>([\s\S]*?)<\/im:price>/);
+    const priceAttrs = {};
+    const priceTag = body.match(/<im:price([^>]*)>/);
+    if (priceTag) {
+      for (const a of priceTag[1].matchAll(/(\w[\w-]*)="([^"]*)"/g)) priceAttrs[a[1]] = a[2];
+    }
+    const catMatch = body.match(/<category([^>]*)>/);
+    const catAttrs = {};
+    if (catMatch) {
+      for (const a of catMatch[1].matchAll(/(\w[\w-]*)="([^"]*)"/g)) catAttrs[a[1]] = a[2];
+    }
+    const images = [...body.matchAll(/<im:image[^>]*>([\s\S]*?)<\/im:image>/g)].map((m) => m[1]);
+    const linkMatch = body.match(/<link[^>]*rel="alternate"[^>]*href="([^"]+)"/) || body.match(/<link[^>]*href="([^"]+)"/);
+    out.push({
+      id: { attributes: { 'im:id': imIdMatch ? imIdMatch[1] : (idMatch ? String(idMatch[1]).trim() : '') } },
+      'im:name': { label: pick('im:name') },
+      'im:artist': { label: pick('im:artist') },
+      'im:price': { label: pick('im:price'), attributes: priceAttrs },
+      'im:image': images.map((label) => ({ label })),
+      link: linkMatch ? [{ attributes: { href: linkMatch[1] } }] : undefined,
+      category: catAttrs['im:id'] ? { attributes: catAttrs } : undefined,
+    });
+  }
+  return out.filter((e) => e.id.attributes['im:id']);
+}
+
 async function fetchRss(countryCode, spec) {
   const genrePart = spec.genre ? `/genre=${spec.genre}` : '';
-  const url = `https://itunes.apple.com/${countryCode}/rss/${spec.feed}/limit=${spec.limit}${genrePart}/json`;
-  const json = await fetchJson(url);
+  const urlBase = `https://itunes.apple.com/${countryCode}/rss/${spec.feed}/limit=${spec.limit}${genrePart}`;
+  // XML endpoint first: empirically more resilient than /json against 403 throttling
+  const xmlRes = await fetchXml(`${urlBase}/xml`, 12000);
+  if (xmlRes) {
+    const raw = xmlEntries(xmlRes);
+    if (raw.length > 0) return normalizeEntries(raw, countryCode, spec);
+  }
+  const json = await fetchJson(`${urlBase}/json`);
   const raw = json?.feed?.entry;
   if (!Array.isArray(raw)) return [];
+  return normalizeEntries(raw, countryCode, spec);
+}
+
+function normalizeEntries(raw, countryCode, spec) {
   return raw.slice(0, spec.limit).map((e, i) => {
     const id = String(e?.id?.attributes?.['im:id'] || '');
     const priceAttr = e?.['im:price']?.attributes || {};
@@ -170,6 +272,134 @@ async function fetchRss(countryCode, spec) {
       storeUrl: link || (id ? `https://apps.apple.com/${countryCode}/app/id${id}` : ''),
     };
   }).filter((row) => row.id && row.name);
+}
+
+/**
+ * Newer Apple Marketing Tools feed. Supports large limits on paper; in
+ * practice it often caps/errors above 100 — callers must treat null/short
+ * results as "endpoint unavailable" and fall back to the RSS merge path.
+ */
+async function fetchAmt(countryCode, chartName, limit) {
+  const url = `https://rss.applemarketingtools.com/api/v2/${countryCode}/apps/${chartName}/${limit}/apps.json`;
+  const json = await fetchJson(url, 12000);
+  const results = json?.feed?.results;
+  if (!Array.isArray(results) || results.length === 0) return null;
+  return results.map((r, i) => ({
+    rank: i + 1,
+    id: String(r?.id || ''),
+    name: String(r?.name || '').trim(),
+    developer: String(r?.artistName || '').trim(),
+    priceLabel: '',
+    priceAmount: 0,
+    currency: 'USD',
+    priceUsd: 0,
+    genreId: String((Array.isArray(r?.genres) && r.genres[0]) || ''),
+    icon: upgradeIcon(r?.artworkUrl100 || ''),
+    storeUrl: String(r?.url || ''),
+  })).filter((row) => row.id && row.name);
+}
+
+/**
+ * Merge a country's paid:all chart up to `targetDepth` rows.
+ *
+ * 1. `rssRows` (itunes RSS, ~100 rows) keep their exact ranks 1..N.
+ * 2. Tail candidates come from per-genre charts (genre rank) and the AMT
+ *    top-paid feed (amt rank). Each candidate gets an estimated global rank:
+ *      - genre feeds are calibrated against their apps that DO appear in
+ *        rssRows (piecewise-linear genre-rank -> global-rank interpolation,
+ *        extrapolated past the last anchor);
+ *      - AMT positions are used directly (its ordering is Apple's own).
+ * 3. Candidates are sorted by estimated rank and appended as N+1..N+K.
+ *
+ * Estimated tail rows are flagged `estimated: true` (dropped by the compact
+ * serializer) and counted in the returned stats for honest reporting.
+ */
+function mergePaidAllChart(rssRows, amtRows, genreCharts, targetDepth) {
+  const nGenres = Math.max(1, genreCharts.size);
+  const byId = new Map();
+  for (const row of rssRows) byId.set(row.id, { ...row, exactRank: row.rank });
+  const nExact = rssRows.length;
+
+  const estById = new Map();
+  const amtIdSet = new Set();
+  const genreIdSet = new Set();
+
+  const addCandidate = (id, est, seedRow, sourceSet) => {
+    const e = Math.max(nExact + 1, est);
+    if (!estById.has(id) || e < estById.get(id)) estById.set(id, e);
+    if (!byId.has(id) && seedRow) byId.set(id, { ...seedRow, rank: 0 });
+    sourceSet.add(id);
+  };
+
+  for (const rows of genreCharts.values()) {
+    const anchors = [];
+    for (const r of rows) {
+      const exact = byId.get(r.id)?.exactRank;
+      if (exact) anchors.push({ rg: r.rank, gr: exact });
+    }
+    anchors.sort((a, b) => a.rg - b.rg);
+    const uniq = anchors.filter((a, i) => i === 0 || a.rg !== anchors[i - 1].rg);
+    const slope = uniq.length >= 2
+      ? Math.max(1, (uniq[uniq.length - 1].gr - uniq[0].gr) / Math.max(1, uniq[uniq.length - 1].rg - uniq[0].rg))
+      : nGenres;
+    const first = uniq[0];
+    const last = uniq[uniq.length - 1];
+
+    for (const r of rows) {
+      if (byId.get(r.id)?.exactRank) continue;
+      let est;
+      if (!first) {
+        est = nExact + 1 + (r.rank - 1) * nGenres;
+      } else if (r.rank > last.rg) {
+        est = last.gr + (r.rank - last.rg) * slope;
+      } else if (r.rank < first.rg) {
+        est = first.gr - (first.rg - r.rank) * 2;
+      } else {
+        let lo = first;
+        let hi = last;
+        for (let i = 0; i < uniq.length - 1; i++) {
+          if (r.rank >= uniq[i].rg && r.rank <= uniq[i + 1].rg) {
+            lo = uniq[i];
+            hi = uniq[i + 1];
+            break;
+          }
+        }
+        est = hi.rg === lo.rg ? lo.gr : lo.gr + ((r.rank - lo.rg) * (hi.gr - lo.gr)) / (hi.rg - lo.rg);
+      }
+      addCandidate(r.id, est, r, genreIdSet);
+    }
+  }
+
+  if (Array.isArray(amtRows)) {
+    for (const r of amtRows) {
+      if (byId.get(r.id)?.exactRank) continue;
+      addCandidate(r.id, r.rank, r, amtIdSet);
+    }
+  }
+
+  const tailBudget = Math.max(0, targetDepth - nExact);
+  const tail = [...estById.entries()]
+    .map(([id, est]) => ({ id, est }))
+    .sort((a, b) => a.est - b.est || a.id.localeCompare(b.id))
+    .slice(0, tailBudget);
+
+  const rows = rssRows.map((r) => ({ ...r }));
+  let tailFromAmt = 0;
+  let tailFromGenre = 0;
+  for (const t of tail) {
+    const src = byId.get(t.id) || {
+      id: t.id, name: '', developer: '', priceLabel: '', priceAmount: 0,
+      currency: 'USD', priceUsd: 0, genreId: '', icon: '', storeUrl: '',
+    };
+    if (amtIdSet.has(t.id) && !genreIdSet.has(t.id)) tailFromAmt += 1;
+    else tailFromGenre += 1;
+    rows.push({ ...src, id: t.id, rank: nExact + rows.length - nExact + 1, estimated: true });
+  }
+
+  return {
+    rows,
+    stats: { exact: nExact, amtTail: tailFromAmt, genreTail: tailFromGenre, total: rows.length },
+  };
 }
 
 function readJsonSafe(filePath) {
@@ -217,60 +447,154 @@ async function main() {
   // Build fetch task queue across all 40 countries
   const tasks = [];
   for (const country of COUNTRIES) {
-    const specs = TIER1_MARKETS.has(country.code)
-      ? [...CORE_CHARTS, ...EXTRA_CHARTS]
-      : CORE_CHARTS;
-    for (const spec of specs) {
-      tasks.push({ country: country.code, spec });
+    // Authoritative paid:all head from classic RSS (~100 rows with local prices)
+    tasks.push({ country: country.code, spec: { key: 'paid:all', feed: 'toppaidapplications', genre: null, limit: RSS_LIMIT } });
+    // Opportunistic deep Top-500 from the newer Apple Marketing Tools endpoint
+    tasks.push({ country: country.code, spec: { key: '__amt:paid', amt: 'top-paid', limit: PAID_ALL_DEPTH } });
+    tasks.push({ country: country.code, spec: { key: 'grossing:all', feed: 'topgrossingapplications', genre: null, limit: 15 } });
+    // Per-country category feeds: 14 paid charts for every market
+    for (const genre of CATEGORY_GENRES) {
+      tasks.push({ country: country.code, spec: { key: `paid:${genre.id}`, feed: 'toppaidapplications', genre: genre.id, limit: RSS_LIMIT } });
+    }
+    if (TIER1_MARKETS.has(country.code)) {
+      tasks.push({ country: country.code, spec: { key: 'grossing:6007', feed: 'topgrossingapplications', genre: '6007', limit: 10 } });
+      tasks.push({ country: country.code, spec: { key: 'free:all', feed: 'topfreeapplications', genre: null, limit: 10 } });
     }
   }
+  const rssTaskCount = tasks.filter((t) => !t.spec.amt).length;
 
-  console.log(`Fetching ${tasks.length} live Apple App Store feeds across ${COUNTRIES.length} countries...`);
+  console.log(`Fetching ${tasks.length} live feeds (${rssTaskCount} RSS + ${tasks.length - rssTaskCount} AMT) across ${COUNTRIES.length} countries...`);
   const markets = {};
   for (const c of COUNTRIES) {
     markets[c.code] = { ...c, charts: {} };
   }
 
-  const fetched = await runPool(tasks, 12, async (task) => {
+  const fetched = await runPool(tasks, FEED_CONCURRENCY, async (task) => {
+    // Gentle pacing to stay well clear of any rate limiting
+    await new Promise((r) => setTimeout(r, FEED_PACING_MS[0] + Math.random() * (FEED_PACING_MS[1] - FEED_PACING_MS[0])));
+    if (task.spec.amt) {
+      const rows = await fetchAmt(task.country, task.spec.amt, task.spec.limit);
+      return { ...task, rows };
+    }
     const rows = await fetchRss(task.country, task.spec);
     return { ...task, rows };
   });
 
-  // Track unique apps and which storefront they appeared in for fallback lookup
+  // Assemble charts; AMT results are held aside for the paid:all merge
   const rssSeed = new Map();
+  const rssPaidAll = {};
+  const amtPaid = {};
   let totalEntries = 0;
   let okFeeds = 0;
+  let amtOkCountries = 0;
+
+  const seedRow = (row, country) => {
+    if (!row || !row.id) return;
+    if (!rssSeed.has(row.id)) {
+      rssSeed.set(row.id, {
+        country,
+        name: row.name,
+        developer: row.developer,
+        icon: row.icon,
+        genreId: row.genreId,
+        storeUrl: row.storeUrl,
+        priceUsd: row.priceUsd,
+        priceLabel: row.priceLabel,
+      });
+    }
+  };
 
   for (const item of fetched) {
-    if (item.rows.length > 0) okFeeds += 1;
-    totalEntries += item.rows.length;
-    markets[item.country].charts[item.spec.key] = item.rows;
-    for (const row of item.rows) {
-      if (!rssSeed.has(row.id)) {
-        rssSeed.set(row.id, {
-          country: item.country,
-          name: row.name,
-          developer: row.developer,
-          icon: row.icon,
-          genreId: row.genreId,
-          storeUrl: row.storeUrl,
-          priceUsd: row.priceUsd,
-          priceLabel: row.priceLabel,
-        });
+    const cc = item.country;
+    if (item.spec.amt) {
+      if (Array.isArray(item.rows) && item.rows.length >= 200) {
+        amtPaid[cc] = item.rows;
+        amtOkCountries += 1;
+        for (const row of item.rows) seedRow(row, cc);
+      } else if (Array.isArray(item.rows) && item.rows.length > 0) {
+        // Short AMT responses are still useful merge candidates
+        amtPaid[cc] = item.rows;
+        for (const row of item.rows) seedRow(row, cc);
       }
+      continue;
     }
+    if (item.spec.key === 'paid:all') {
+      rssPaidAll[cc] = item.rows;
+    }
+    const stored =
+      item.spec.genre && item.spec.key.startsWith('paid:')
+        ? item.rows.slice(0, GENRE_CHART_ROWS)
+        : item.rows;
+    markets[cc].charts[item.spec.key] = stored;
+    if (item.rows.length > 0) okFeeds += 1;
+    totalEntries += stored.length;
+    for (const row of stored) seedRow(row, cc);
   }
 
-  console.log(`Feeds OK: ${okFeeds}/${tasks.length} · Total chart rows: ${totalEntries} · Unique apps: ${rssSeed.size}`);
+  console.log(`RSS feeds OK: ${okFeeds}/${rssTaskCount} · AMT deep feeds usable: ${amtOkCountries}/${COUNTRIES.length} · stored chart rows: ${totalEntries} · unique apps: ${rssSeed.size}`);
 
-  // Step 2: Enrich unique apps via batched US Lookup
+  // Merge each country's paid:all up to Top 500
+  const paidAllStats = { targetDepth: PAID_ALL_DEPTH, amtCountries: amtOkCountries, markets: {} };
+  for (const c of COUNTRIES) {
+    const genreCharts = new Map();
+    for (const g of CATEGORY_GENRES) {
+      const rows = markets[c.code].charts[`paid:${g.id}`];
+      if (Array.isArray(rows) && rows.length > 0) genreCharts.set(g.id, rows);
+    }
+    const { rows, stats } = mergePaidAllChart(
+      rssPaidAll[c.code] || [],
+      amtPaid[c.code] || null,
+      genreCharts,
+      PAID_ALL_DEPTH,
+    );
+    markets[c.code].charts['paid:all'] = rows;
+    paidAllStats.markets[c.code] = stats;
+    totalEntries += rows.length - (rssPaidAll[c.code] || []).length;
+  }
+  const depths = Object.values(paidAllStats.markets).map((s) => s.total);
+  paidAllStats.summary = {
+    countries: depths.length,
+    minRows: Math.min(...depths),
+    maxRows: Math.max(...depths),
+    avgRows: Math.round(depths.reduce((a, b) => a + b, 0) / Math.max(1, depths.length)),
+    gte500: depths.filter((n) => n >= 500).length,
+    gte200: depths.filter((n) => n >= 200).length,
+    gte100: depths.filter((n) => n >= 100).length,
+  };
+  console.log(
+    `paid:all depth — avg ${paidAllStats.summary.avgRows} · min ${paidAllStats.summary.minRows} · max ${paidAllStats.summary.maxRows} · ≥500: ${paidAllStats.summary.gte500} countries · ≥200: ${paidAllStats.summary.gte200} · ≥100: ${paidAllStats.summary.gte100}`,
+  );
+
+  // Step 2: Enrich unique apps via batched US Lookup (budgeted on huge unions)
   const allIds = [...rssSeed.keys()].filter((id) => /^\d+$/.test(id));
-  console.log(`Enriching ${allIds.length} unique apps via iTunes Lookup (US primary)...`);
-  const lookupData = await fetchLookupBatch(allIds, 'us');
+  let enrichIds = allIds;
+  if (allIds.length > ENRICH_BUDGET) {
+    const paidTopIds = new Set();
+    for (const market of Object.values(markets)) {
+      for (const row of (market.charts['paid:all'] || []).slice(0, 300)) paidTopIds.add(row.id);
+    }
+    const countrySets = new Map();
+    for (const [cc, market] of Object.entries(markets)) {
+      for (const rows of Object.values(market.charts)) {
+        for (const row of rows) {
+          let s = countrySets.get(row.id);
+          if (!s) { s = new Set(); countrySets.set(row.id, s); }
+          s.add(cc);
+        }
+      }
+    }
+    const enrichSet = new Set(paidTopIds);
+    for (const [id, s] of countrySets) {
+      if (s.size >= 2) enrichSet.add(id);
+    }
+    enrichIds = allIds.filter((id) => enrichSet.has(id));
+  }
+  console.log(`Enriching ${enrichIds.length}/${allIds.length} unique apps via iTunes Lookup (US primary)...`);
+  const lookupData = await fetchLookupBatch(enrichIds, 'us');
 
   // Step 3: Per-storefront fallback lookup for non-US regional apps missing from US catalog
   const missingByCountry = new Map();
-  for (const id of allIds) {
+  for (const id of enrichIds) {
     if (lookupData.has(id)) continue;
     const home = rssSeed.get(id)?.country || 'jp';
     if (home === 'us') continue;
@@ -289,7 +613,7 @@ async function main() {
       }
     }
   });
-  console.log(`Lookup enriched: ${lookupData.size}/${allIds.length} (${fallbackRecovered} recovered via regional storefronts)`);
+  console.log(`Lookup enriched: ${lookupData.size}/${enrichIds.length} (${fallbackRecovered} recovered via regional storefronts)`);
 
   // Step 4: Build clean normalized apps dictionary + compute daily deltas if previous snapshot exists
   const apps = {};
@@ -327,9 +651,25 @@ async function main() {
     };
   }
 
+  // Backfill merged paid:all tail rows that lack an RSS price (AMT-sourced)
+  let priceBackfilled = 0;
+  for (const market of Object.values(markets)) {
+    for (const row of market.charts['paid:all'] || []) {
+      if (row.priceUsd > 0) continue;
+      const app = apps[row.id];
+      if (app && app.usPrice > 0) {
+        row.priceLabel = app.usFormattedPrice || row.priceLabel;
+        row.priceUsd = app.usPrice;
+        row.currency = 'USD';
+        priceBackfilled += 1;
+      }
+    }
+  }
+  if (priceBackfilled > 0) console.log(`Backfilled USD prices on ${priceBackfilled} merged tail rows from Lookup`);
+
   // Abort before overwriting good data if upstream RSS suffered a major outage
-  if (okFeeds < Math.floor(tasks.length * 0.8)) {
-    throw new Error(`Aborting snapshot write: only ${okFeeds}/${tasks.length} feeds succeeded (< 80%).`);
+  if (okFeeds < Math.floor(rssTaskCount * 0.8)) {
+    throw new Error(`Aborting snapshot write: only ${okFeeds}/${rssTaskCount} RSS feeds succeeded (< 80%).`);
   }
 
   // Inject real rankDelta on every chart row (comparing against previous day snapshot)
@@ -410,17 +750,31 @@ async function main() {
     fetchedAt,
     fetchedDate,
     previousDate: hasBaseline ? prev.fetchedDate : null,
-    source: 'Apple App Store Public RSS & iTunes Lookup API',
+    source: 'Apple App Store Public RSS (per-country Top-500 merge: RSS head + category-union tail + Apple Marketing Tools feed) & iTunes Lookup API',
     fxDate: 'static-approx-2026-12',
     countryCount: COUNTRIES.length,
     uniqueAppCount: Object.keys(apps).length,
     feedsOk: okFeeds,
-    feedsTotal: tasks.length,
+    feedsTotal: rssTaskCount,
+    categoryFeeds: COUNTRIES.length * CATEGORY_GENRES.length,
+    paidAllStats,
     markets: compactMarkets,
     apps,
   };
 
-  fs.writeFileSync(OUT_CHARTS, JSON.stringify(payload));
+  let out = JSON.stringify(payload);
+  if (out.length > MAX_JSON_BYTES) {
+    // Size guard: trim per-country category charts to 50 rows and paid:all to 300
+    console.warn(`Snapshot exceeds ${MAX_JSON_BYTES / 1048576}MB — trimming category charts to 50 rows, paid:all to 300 rows`);
+    for (const compact of Object.values(payload.markets)) {
+      for (const key of Object.keys(compact.charts)) {
+        if (key.startsWith('paid:') && key !== 'paid:all') compact.charts[key] = compact.charts[key].slice(0, 50);
+      }
+      if (compact.charts['paid:all']) compact.charts['paid:all'] = compact.charts['paid:all'].slice(0, 300);
+    }
+    out = JSON.stringify(payload);
+  }
+  fs.writeFileSync(OUT_CHARTS, out);
 
   // Append/update rolling 30-day sync history log
   const durationMs = Date.now() - t0;
@@ -432,13 +786,18 @@ async function main() {
     durationMs,
     countryCount: COUNTRIES.length,
     feedsOk: okFeeds,
-    feedsTotal: tasks.length,
+    feedsTotal: rssTaskCount,
+    categoryFeeds: COUNTRIES.length * CATEGORY_GENRES.length,
     totalRows: totalEntries,
     uniqueApps: Object.keys(apps).length,
     newEntries: hasBaseline ? newEntries : 0,
     rankMovers: hasBaseline ? rankMovers : 0,
     hasBaseline,
     avgPaidUsd,
+    paidAllAvgRows: paidAllStats.summary.avgRows,
+    paidAllGte500: paidAllStats.summary.gte500,
+    paidAllGte200: paidAllStats.summary.gte200,
+    amtCountries: amtOkCountries,
     topRisers: topRisers.slice(0, 6),
   };
   const updatedHistory = [
