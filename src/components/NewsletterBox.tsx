@@ -3,18 +3,18 @@ import { useState } from 'react';
 import { CONTACT_EMAIL } from '../lib/monetize';
 import type { Locale } from '../types';
 
-function newsletterEndpoint(): string | undefined {
+function newsletterEndpoint(): string {
   const v = import.meta.env.VITE_NEWSLETTER_ENDPOINT;
-  return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
+  return typeof v === 'string' && v.trim() !== '' ? v.trim() : '/api/newsletter';
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export function NewsletterBox({ locale }: { locale: Locale }) {
   const zh = locale === 'zh';
   const [email, setEmail] = useState('');
   const [honeypot, setHoneypot] = useState('');
-  const [status, setStatus] = useState<'idle' | 'submitting' | 'ok' | 'mailto' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'submitting' | 'ok' | 'error'>('idle');
   const [message, setMessage] = useState('');
 
   const endpoint = newsletterEndpoint();
@@ -22,7 +22,6 @@ export function NewsletterBox({ locale }: { locale: Locale }) {
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (honeypot.trim() !== '') {
-      // Silently ignore bot submissions
       setStatus('ok');
       setMessage(zh ? '已收到请求。' : 'Request received.');
       return;
@@ -35,40 +34,46 @@ export function NewsletterBox({ locale }: { locale: Locale }) {
       return;
     }
 
-    if (endpoint) {
-      setStatus('submitting');
-      setMessage('');
-      try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: trimmed, source: 'paidapphunt_footer' }),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        setStatus('ok');
-        setMessage(zh ? '订阅成功，周一见！' : 'Subscribed! See you Monday.');
-        setEmail('');
-      } catch {
+    setStatus('submitting');
+    setMessage('');
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmed, source: 'paidapphunt_footer', website: honeypot }),
+      });
+      if (res.status === 429) {
         setStatus('error');
-        setMessage(
-          zh
-            ? `提交暂时失败，你也可以发邮件到 ${CONTACT_EMAIL} 订阅。`
-            : `Submission failed. You can also email ${CONTACT_EMAIL} to subscribe.`,
-        );
+        setMessage(zh ? '提交过于频繁，请稍后再试。' : 'Too many attempts. Please try again later.');
+        return;
       }
-      return;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      let already = false;
+      try {
+        const data = (await res.json()) as { alreadySubscribed?: boolean };
+        already = Boolean(data?.alreadySubscribed);
+      } catch {
+        // tolerate non-JSON 200 endpoints
+      }
+      setStatus('ok');
+      setMessage(
+        already
+          ? zh
+            ? '你已在订阅名单中，周一见！'
+            : "You're already subscribed — see you Monday!"
+          : zh
+            ? '订阅成功，周一见！'
+            : 'Subscribed! See you Monday.',
+      );
+      setEmail('');
+    } catch {
+      setStatus('error');
+      setMessage(
+        zh
+          ? `提交暂时失败，请稍后重试或发邮件至 ${CONTACT_EMAIL}。`
+          : `Submission failed. Please retry or email ${CONTACT_EMAIL}.`,
+      );
     }
-
-    // No backend endpoint configured — stay completely honest, never fake server success.
-    const subject = encodeURIComponent('订阅周报：《本周 3 个值得抄的付费 App 异动》');
-    const body = encodeURIComponent(`请将此邮箱加入 PaidAppHunt 每周一精选周报：\n${trimmed}`);
-    setStatus('mailto');
-    setMessage(
-      zh
-        ? '当前未接入自动订阅接口，已为你打开邮件客户端完成发送（绝不伪造已入库）。'
-        : 'Automated signup endpoint is not configured yet — opening your email client to confirm honestly.',
-    );
-    window.location.href = `mailto:${CONTACT_EMAIL}?subject=${subject}&body=${body}`;
   };
 
   return (

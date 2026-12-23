@@ -296,7 +296,7 @@ for (const [code, market] of marketEntries) {
   }
 }
 
-const NEWSLETTER_ENDPOINT = String(process.env.VITE_NEWSLETTER_ENDPOINT || '').trim();
+const NEWSLETTER_ENDPOINT = String(process.env.VITE_NEWSLETTER_ENDPOINT || '/api/newsletter').trim();
 
 // Compute US USD Top 20 paid-app median per canonical genreId (PAH-R10)
 function computeMedian(values) {
@@ -1388,16 +1388,18 @@ for (const doc of teardownDocs) {
             if (hp) { msg.textContent = '已收到请求。'; return; }
             var email = form.querySelector('input[name="email"]').value.trim();
             if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) { msg.textContent = '请输入有效的邮箱地址。'; return; }
-            var ep = (form.getAttribute('data-endpoint') || '').trim();
-            if (ep) {
-              msg.textContent = '提交中…';
-              fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, source: 'teardown_${escapeHtml(doc.slug)}' }) })
-                .then(function(r){ msg.textContent = r.ok ? '订阅成功，周一见！' : '提交暂时失败，可发邮件至 submit@paidapphunt.icu。'; })
-                .catch(function(){ msg.textContent = '提交暂时失败，可发邮件至 submit@paidapphunt.icu。'; });
-            } else {
-              msg.textContent = '当前未接入自动订阅接口，正在打开邮件客户端完成发送（绝不伪造已入库）。';
-              window.location.href = 'mailto:submit@paidapphunt.icu?subject=' + encodeURIComponent('订阅周报：《本周 3 个值得抄的付费 App 异动》') + '&body=' + encodeURIComponent('请将此邮箱加入周报列表：\\n' + email);
-            }
+            var ep = (form.getAttribute('data-endpoint') || '/api/newsletter').trim();
+            msg.textContent = '提交中…';
+            fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, source: 'teardown_${escapeHtml(doc.slug)}', website: hp }) })
+              .then(function(r){
+                if (r.status === 429) { msg.textContent = '提交过于频繁，请稍后再试。'; return; }
+                if (!r.ok) { msg.textContent = '提交暂时失败，请稍后重试或发邮件至 submit@paidapphunt.icu。'; return; }
+                return r.json().catch(function(){ return {}; }).then(function(d){
+                  msg.textContent = d && d.alreadySubscribed ? '你已在订阅名单中，周一见！' : '订阅成功，周一见！';
+                  form.querySelector('input[name="email"]').value = '';
+                });
+              })
+              .catch(function(){ msg.textContent = '提交暂时失败，请稍后重试或发邮件至 submit@paidapphunt.icu。'; });
           });
         }
       })();

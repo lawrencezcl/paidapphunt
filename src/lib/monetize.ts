@@ -3,7 +3,7 @@
  * AppDetailDialog. All env vars are VITE_* (public, build-time only) — safe to
  * ship in a static SPA. Set them in Cloudflare Pages build environment.
  *
- * - VITE_SUBMIT_PRICE_USD : listing price shown to submitters (default 49)
+ * - VITE_SUBMIT_PRICE_USD : listing price shown to submitters (required alongside checkout URL; no silent fallback)
  * - VITE_CHECKOUT_URL     : payment link (Stripe / Lemon Squeezy / Paddle);
  *                           unset → mailto contact flow fallback
  * - VITE_ENABLE_SUBMIT    : "false" hides every submit touchpoint
@@ -25,9 +25,9 @@ export function submitCheckoutUrl(): string | undefined {
   return envFlag('VITE_CHECKOUT_URL');
 }
 
-export function submitPriceUsd(): number {
+export function submitPriceUsd(): number | null {
   const raw = Number(envFlag('VITE_SUBMIT_PRICE_USD'));
-  return Number.isFinite(raw) && raw > 0 ? raw : 49;
+  return Number.isFinite(raw) && raw > 0 ? raw : null;
 }
 
 export function siteUrl(): string {

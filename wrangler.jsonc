@@ -2,5 +2,12 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "paidapphunt",
   "compatibility_date": "2026-12-01",
-  "pages_build_output_dir": "./dist"
+  "pages_build_output_dir": "./dist",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "paidapphunt-db",
+      "database_id": "e4130e25-7d18-4b66-a241-7697bf70f9b9"
+    }
+  ]
 }

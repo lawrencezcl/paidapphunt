@@ -53,7 +53,8 @@ export default function SubmitPage({ locale, onBack }: { locale: Locale; onBack:
   const [form, setForm] = useState<SubmitForm>(INITIAL_FORM);
   const [checkoutUrl] = useState<string | undefined>(() => submitCheckoutUrl());
   const price = submitPriceUsd();
-  const priceLabel = `$${price}`;
+  const paidEnabled = Boolean(checkoutUrl && price !== null);
+  const priceLabel = price !== null ? `$${price}` : '';
 
   const zh = locale === 'zh';
 
@@ -63,7 +64,7 @@ export default function SubmitPage({ locale, onBack }: { locale: Locale; onBack:
   const formLooksOk =
     form.appName.trim().length > 0 && storeIdLooksOk && emailLooksOk && form.pitch.trim().length > 0;
 
-  const prefillUrl = checkoutUrl && formLooksOk ? buildPrefilledCheckoutUrl(checkoutUrl, form) : null;
+  const prefillUrl = paidEnabled && checkoutUrl && formLooksOk ? buildPrefilledCheckoutUrl(checkoutUrl, form) : null;
 
   const update = (key: keyof SubmitForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm((prev) => ({ ...prev, [key]: e.target.value }));
@@ -84,7 +85,7 @@ export default function SubmitPage({ locale, onBack }: { locale: Locale; onBack:
           {zh ? '提交你的付费 App' : 'Submit your paid app'}
         </h1>
         <p className="text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-          {checkoutUrl
+          {paidEnabled
             ? zh
               ? 'PaidAppHunt 每天被全球独立开发者与 SaaS builder 用来研究付费 App 定价与跨国机会。付一次性收录费即可进入人工审核队列，48 小时内决定是否收录。'
               : 'PaidAppHunt is a daily research destination for indie developers and SaaS builders studying paid-app pricing and cross-market opportunities. A one-time listing fee puts you in the human review queue; decisions within 48 hours.'
@@ -101,19 +102,19 @@ export default function SubmitPage({ locale, onBack }: { locale: Locale; onBack:
       >
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
-            {checkoutUrl
+            {paidEnabled
               ? zh ? '快速通道收录' : 'Fast-Track Listing'
               : zh ? '免费排队收录 · 挂徽章加速' : 'Free Queue · Badge-Accelerated'}
           </h2>
           <div className="font-mono-num text-2xl font-extrabold" style={{ color: 'var(--fg)' }}>
-            {checkoutUrl ? priceLabel : zh ? '免费' : 'Free'}
+            {paidEnabled ? priceLabel : zh ? '免费' : 'Free'}
             <span className="ml-1 text-xs font-medium" style={{ color: 'var(--fg-muted)' }}>
-              {checkoutUrl ? (zh ? '一次性' : 'one-time') : (zh ? '人工队列' : 'human queue')}
+              {paidEnabled ? (zh ? '一次性' : 'one-time') : (zh ? '人工队列' : 'human queue')}
             </span>
           </div>
         </div>
         <ul className="space-y-1.5 text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-          {(checkoutUrl
+          {(paidEnabled
             ? zh
               ? [
                   '48 小时人工审核，含改动建议',
@@ -198,7 +199,7 @@ export default function SubmitPage({ locale, onBack }: { locale: Locale; onBack:
               type="email"
               value={form.email}
               onChange={update('email')}
-              placeholder={zh ? '审核结果与退款通知发往这里' : 'Review decision & refund notifications go here'}
+              placeholder={zh ? '审核结果与后续联系发往这里' : 'Review decisions & updates go here'}
               className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none focus:ring-1"
               style={{
                 borderColor: 'var(--border-strong)',
@@ -237,7 +238,7 @@ export default function SubmitPage({ locale, onBack }: { locale: Locale; onBack:
 
       {/* Primary CTAs */}
       <section className="space-y-3">
-        {checkoutUrl ? (
+        {paidEnabled && checkoutUrl ? (
           <a
             href={prefillUrl || checkoutUrl}
             target="_blank"
@@ -269,14 +270,14 @@ export default function SubmitPage({ locale, onBack }: { locale: Locale; onBack:
           </div>
         )}
         <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-          {checkoutUrl
+          {paidEnabled
             ? zh
               ? '支付成功后，表单内容会自动附带在付款元数据里，我们 48 小时内人工回复。'
               : 'On successful payment your form details ride along in the checkout metadata; a human replies within 48 hours.'
             : zh
               ? `点击按钮会唤起邮件客户端发送至 ${CONTACT_EMAIL}；想加速审核可先在官网挂上徽章：查看 `
               : `Buttons open your email client pre-addressed to ${CONTACT_EMAIL}. Want faster review? Grab the embed badge: `}
-          {!checkoutUrl && (
+          {!paidEnabled && (
             <a
               href="/brand/embed-badge.html"
               className="underline font-medium"
