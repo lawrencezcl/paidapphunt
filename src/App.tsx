@@ -6,7 +6,9 @@ import { DirectoryView } from './components/DirectoryView';
 import { GlobeCanvas } from './components/GlobeCanvas';
 import { RegionPanel } from './components/RegionPanel';
 import { SavedView } from './components/SavedView';
+import { SearchView } from './components/SearchView';
 import { SyncStatusDialog } from './components/SyncStatusDialog';
+import { TeardownsView } from './components/TeardownsView';
 import { TopBar } from './components/TopBar';
 import { useSaved } from './hooks/useSaved';
 import { computeMarketMetrics } from './lib/analytics';
@@ -30,6 +32,8 @@ import type {
   Locale,
   RegionCode,
   SyncHistoryEntry,
+  TagsPayload,
+  TeardownIndexItem,
 } from './types';
 
 function readInitialLocale(): Locale {
@@ -54,21 +58,78 @@ function getEffectiveIsDark(): boolean {
 
 const QUICK_MARKETS = ['us', 'ch', 'se', 'de', 'gb', 'jp', 'kr', 'cn', 'tw', 'hk', 'sg', 'au', 'br', 'ae', 'za'];
 
-function getInitialTab(): ActiveTab {
-  // Support deep links like /submit into the static SPA (Cloudflare Pages
-  // serves index.html for all paths via public/_redirects).
-  if (submitEnabled() && typeof window !== 'undefined' && window.location.pathname === '/submit') {
-    return 'submit';
+interface ParsedRoute {
+  tab: ActiveTab;
+  teardownSlug: string | null;
+  searchQuery: string;
+  searchTag: string;
+}
+
+function safeDecode(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
   }
-  return 'globe';
+}
+
+function parseRouteFromLocation(pathname: string, search: string): ParsedRoute {
+  const cleanPath = pathname.replace(/\/+$/, '') || '/';
+  if (submitEnabled() && cleanPath === '/submit') {
+    return { tab: 'submit', teardownSlug: null, searchQuery: '', searchTag: '' };
+  }
+  if (cleanPath === '/teardown') {
+    return { tab: 'teardowns', teardownSlug: null, searchQuery: '', searchTag: '' };
+  }
+  if (cleanPath.startsWith('/teardown/')) {
+    const slug = safeDecode(cleanPath.slice('/teardown/'.length).split('/')[0] || '');
+    return { tab: 'teardowns', teardownSlug: slug || null, searchQuery: '', searchTag: '' };
+  }
+  if (cleanPath === '/search') {
+    const params = new URLSearchParams(search);
+    return {
+      tab: 'search',
+      teardownSlug: null,
+      searchQuery: params.get('q') ?? '',
+      searchTag: params.get('tag') ?? '',
+    };
+  }
+  return { tab: 'globe', teardownSlug: null, searchQuery: '', searchTag: '' };
+}
+
+function readInitialRoute(): ParsedRoute {
+  if (typeof window === 'undefined') {
+    return { tab: 'globe', teardownSlug: null, searchQuery: '', searchTag: '' };
+  }
+  return parseRouteFromLocation(window.location.pathname, window.location.search);
+}
+
+function buildSearchPath(query: string, tag: string): string {
+  const params = new URLSearchParams();
+  if (query.trim()) params.set('q', query.trim());
+  if (tag.trim()) params.set('tag', tag.trim());
+  const qs = params.toString();
+  return qs ? `/search?${qs}` : '/search';
 }
 
 export default function App() {
+  const [initialRoute] = useState<ParsedRoute>(() => readInitialRoute());
   const [snapshot, setSnapshot] = useState<GlobalSnapshot | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<ActiveTab>(() => getInitialTab());
+  const [activeTab, setActiveTab] = useState<ActiveTab>(initialRoute.tab);
   const [locale, setLocale] = useState<Locale>(() => readInitialLocale());
   const [isDark, setIsDark] = useState<boolean>(() => getEffectiveIsDark());
+
+  // Lazy non-blocking secondary datasets
+  const [teardownsIndex, setTeardownsIndex] = useState<TeardownIndexItem[]>([]);
+  const [teardownsLoading, setTeardownsLoading] = useState<boolean>(true);
+  const [activeTeardownSlug, setActiveTeardownSlug] = useState<string | null>(initialRoute.teardownSlug);
+  const [tagsPayload, setTagsPayload] = useState<TagsPayload | null>(null);
+
+  // Full-site search route state
+  const [searchQuery, setSearchQuery] = useState<string>(initialRoute.searchQuery);
+  const [searchTag, setSearchTag] = useState<string>(initialRoute.searchTag);
+  const [searchNonce, setSearchNonce] = useState<number>(0);
 
   // Globe & chart control state
   const [selectedCountry, setSelectedCountry] = useState<string>('jp');
@@ -115,10 +176,39 @@ export default function App() {
     }
   }, []);
 
+  const loadTeardownsIndex = useCallback(async () => {
+    setTeardownsLoading(true);
+    try {
+      const res = await fetch('/data/teardowns-index.json');
+      if (!res.ok) return;
+      const json = await res.json();
+      if (Array.isArray(json)) setTeardownsIndex(json as TeardownIndexItem[]);
+    } catch {
+      // Optional static enhancement — never block the globe
+    } finally {
+      setTeardownsLoading(false);
+    }
+  }, []);
+
+  const loadTags = useCallback(async () => {
+    try {
+      const res = await fetch('/data/tags.json');
+      if (!res.ok) return;
+      const json = (await res.json()) as TagsPayload;
+      if (json && Array.isArray(json.tags) && json.appTags) {
+        setTagsPayload(json);
+      }
+    } catch {
+      // Optional static enhancement — never block the globe
+    }
+  }, []);
+
   useEffect(() => {
     loadSnapshot();
     loadSyncHistory();
-  }, [loadSnapshot, loadSyncHistory]);
+    loadTeardownsIndex();
+    loadTags();
+  }, [loadSnapshot, loadSyncHistory, loadTeardownsIndex, loadTags]);
 
   const handleCheckLatestSnapshot = useCallback(async (): Promise<'updated' | 'same' | 'error'> => {
     try {
@@ -167,20 +257,64 @@ export default function App() {
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
   }, [locale]);
 
-  // Keep the address bar in sync with the submit tab so the route is
-  // shareable / back-button friendly (history API, no router dependency).
-  const selectTab = useCallback((tab: ActiveTab) => {
-    setActiveTab(tab);
-    const target = tab === 'submit' ? '/submit' : '/';
-    if (window.location.pathname !== target) {
+  // Keep the address bar in sync with shareable routes (/, /teardown/, /teardown/<slug>/, /search, /submit).
+  const pushUrlIfChanged = useCallback((target: string) => {
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current !== target) {
       window.history.pushState({}, '', target);
     }
   }, []);
 
+  const selectTab = useCallback(
+    (tab: ActiveTab) => {
+      setActiveTab(tab);
+      if (tab === 'submit') {
+        pushUrlIfChanged('/submit');
+      } else if (tab === 'teardowns') {
+        setActiveTeardownSlug(null);
+        pushUrlIfChanged('/teardown/');
+      } else if (tab === 'search') {
+        pushUrlIfChanged(buildSearchPath(searchQuery, searchTag));
+      } else {
+        pushUrlIfChanged('/');
+      }
+    },
+    [pushUrlIfChanged, searchQuery, searchTag],
+  );
+
+  const openTeardown = useCallback(
+    (slug: string | null) => {
+      setActiveTeardownSlug(slug);
+      setActiveTab('teardowns');
+      pushUrlIfChanged(slug ? `/teardown/${encodeURIComponent(slug)}/` : '/teardown/');
+    },
+    [pushUrlIfChanged],
+  );
+
+  const openSearch = useCallback(
+    (query = '', tag = '') => {
+      setSearchQuery(query);
+      setSearchTag(tag);
+      setSearchNonce((n) => n + 1);
+      setActiveTab('search');
+      pushUrlIfChanged(buildSearchPath(query, tag));
+    },
+    [pushUrlIfChanged],
+  );
+
   useEffect(() => {
     const onPopState = () => {
-      const isSubmit = window.location.pathname === '/submit';
-      setActiveTab((prev) => (isSubmit ? 'submit' : prev === 'submit' ? 'globe' : prev));
+      const route = parseRouteFromLocation(window.location.pathname, window.location.search);
+      setActiveTeardownSlug(route.teardownSlug);
+      if (route.tab === 'search') {
+        setSearchQuery(route.searchQuery);
+        setSearchTag(route.searchTag);
+        setSearchNonce((n) => n + 1);
+      }
+      setActiveTab((prev) => {
+        if (route.tab !== 'globe') return route.tab;
+        return prev === 'submit' || prev === 'teardowns' || prev === 'search' ? 'globe' : prev;
+      });
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -252,6 +386,14 @@ export default function App() {
       .slice(0, 3)
       .map(([k, mm]) => ({ key: k, code: mm.market.code, avgUsd: mm.avgUsd }));
   }, [metricsMap]);
+
+  const teardownSlugByAppId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of teardownsIndex) {
+      if (item.appId && !map.has(item.appId)) map.set(item.appId, item.slug);
+    }
+    return map;
+  }, [teardownsIndex]);
 
   if (loadError) {
     return (
@@ -578,11 +720,38 @@ export default function App() {
             genre={genre}
             countryFilter={dirCountry}
             savedSet={savedSet}
+            tagsPayload={tagsPayload}
             onChangeChannel={setChannel}
             onChangeGenre={setGenre}
             onChangeCountry={setDirCountry}
             onToggleSave={toggleSaved}
             onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
+            onSelectTag={(tag) => openSearch('', tag)}
+          />
+        ) : activeTab === 'teardowns' ? (
+          <TeardownsView
+            items={teardownsIndex}
+            loadingIndex={teardownsLoading}
+            activeSlug={activeTeardownSlug}
+            snapshot={snapshot}
+            locale={locale}
+            onSelectSlug={(slug) => openTeardown(slug)}
+            onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
+          />
+        ) : activeTab === 'search' ? (
+          <SearchView
+            key={`search-${searchNonce}`}
+            snapshot={snapshot}
+            locale={locale}
+            initialQuery={searchQuery}
+            initialTag={searchTag}
+            onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
+            onPickCountry={(cc) => {
+              setSelectedCountry(cc);
+              selectTab('globe');
+            }}
+            onOpenTeardown={(slug) => openTeardown(slug)}
+            onGoGlobe={() => selectTab('globe')}
           />
         ) : activeTab === 'submit' ? (
           <SubmitPage locale={locale} onBack={() => selectTab('globe')} />
@@ -605,11 +774,15 @@ export default function App() {
         snapshot={snapshot}
         locale={locale}
         isSaved={detailApp ? isSaved(detailApp.app.id) : false}
+        tagsPayload={tagsPayload}
+        teardownSlug={detailApp ? teardownSlugByAppId.get(detailApp.app.id) ?? null : null}
         onToggleSave={toggleSaved}
         onFlyToCountry={(cc) => {
           setSelectedCountry(cc);
           selectTab('globe');
         }}
+        onSelectTag={(tag) => openSearch('', tag)}
+        onOpenTeardown={(slug) => openTeardown(slug)}
         onOpenSubmit={submitEnabled() ? () => selectTab('submit') : undefined}
         onClose={() => setDetailApp(null)}
       />
@@ -624,6 +797,8 @@ export default function App() {
           selectTab('globe');
         }}
         onPickApp={(app) => setDetailApp({ app, countryKey: null })}
+        onOpenTeardown={(slug) => openTeardown(slug)}
+        onOpenSearch={(q, tag) => openSearch(q, tag ?? '')}
       />
 
       <SyncStatusDialog

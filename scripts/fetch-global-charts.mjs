@@ -99,7 +99,13 @@ const RSS_LIMIT = 200; // request width; Apple RSS returns at most ~100-200 rows
 const GENRE_CHART_ROWS = 100; // rows stored per per-country category chart
 const FEED_CONCURRENCY = 4; // conservative: avoids Apple RSS throttling observed at 8+
 const FEED_PACING_MS = [250, 150]; // random delay window between individual requests per worker
-const ENRICH_BUDGET = 6000; // max unique apps fully enriched via iTunes Lookup
+const ENRICH_BUDGET = (() => {
+  const raw = process.env.ENRICH_BUDGET;
+  if (raw == null || raw === '') return Infinity;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : Infinity;
+})(); // default: enrich ALL unique apps (override via ENRICH_BUDGET env)
+const CACHE_MAX_AGE_MS = (Number(process.env.CACHE_MAX_AGE_DAYS) || 7) * 24 * 60 * 60 * 1000;
 const MAX_JSON_BYTES = 15 * 1024 * 1024; // snapshot size guard
 
 // Approximate static FX table to USD for cross-market comparability (updated periodically; local price string is always preserved verbatim)
@@ -438,11 +444,59 @@ async function fetchLookupBatch(ids, countryCode) {
   return map;
 }
 
+function isSnapshotFresh(snapshot, nowMs, maxAgeMs = CACHE_MAX_AGE_MS) {
+  if (!snapshot?.fetchedAt || !snapshot?.apps) return false;
+  const ts = Date.parse(snapshot.fetchedAt);
+  return Number.isFinite(ts) && nowMs - ts >= 0 && nowMs - ts <= maxAgeMs;
+}
+
+function getBestNonUsStorefront(id, markets, fallbackCountry) {
+  let bestCc = null;
+  let bestScore = Infinity;
+  for (const [cc, market] of Object.entries(markets)) {
+    if (cc === 'us') continue;
+    for (const [chartKey, rows] of Object.entries(market.charts || {})) {
+      const row = rows.find((r) => r.id === id);
+      if (!row) continue;
+      // Prefer exact paid:all rank, then category paid ranks, then other charts.
+      const weight = chartKey === 'paid:all' ? 0 : chartKey.startsWith('paid:') ? 50 : 200;
+      const score = Number(row.rank || row.r || 9999) + weight;
+      if (score < bestScore) {
+        bestScore = score;
+        bestCc = cc;
+      }
+    }
+  }
+  if (bestCc) return bestCc;
+  return fallbackCountry && fallbackCountry !== 'us' ? fallbackCountry : null;
+}
+
 async function main() {
+  if (process.argv.includes('--help') || process.argv.includes('-h')) {
+    console.log([
+      'Usage: node scripts/fetch-global-charts.mjs [--cache] [--help]',
+      '',
+      'Options:',
+      '  --cache   Reuse Lookup metadata from snapshots <= 7 days old when hasLookup && ratingCount > 0',
+      '  --help    Show this help message and exit',
+      '',
+      'Env vars:',
+      '  ENRICH_BUDGET       Max unique apps to enrich via iTunes Lookup (default: Infinity)',
+      '  CACHE_MAX_AGE_DAYS  Max age in days for incremental cache & transient fallback (default: 7)',
+    ].join('\n'));
+    return;
+  }
+  const useCache = process.argv.includes('--cache');
   const t0 = Date.now();
   const fetchedAt = new Date().toISOString();
   const fetchedDate = fetchedAt.slice(0, 10);
   const { baseline: prev, rotateLatest: isFreshDay } = readBaselineSnapshot(fetchedDate);
+  const latestSnapshot = readJsonSafe(OUT_CHARTS);
+  const cacheSource = isSnapshotFresh(latestSnapshot, t0)
+    ? latestSnapshot
+    : isSnapshotFresh(prev, t0)
+      ? prev
+      : null;
 
   // Build fetch task queue across all 40 countries
   const tasks = [];
@@ -565,7 +619,7 @@ async function main() {
     `paid:all depth — avg ${paidAllStats.summary.avgRows} · min ${paidAllStats.summary.minRows} · max ${paidAllStats.summary.maxRows} · ≥500: ${paidAllStats.summary.gte500} countries · ≥200: ${paidAllStats.summary.gte200} · ≥100: ${paidAllStats.summary.gte100}`,
   );
 
-  // Step 2: Enrich unique apps via batched US Lookup (budgeted on huge unions)
+  // Step 2: Enrich unique apps via batched US Lookup (all apps by default; env ENRICH_BUDGET overrides)
   const allIds = [...rssSeed.keys()].filter((id) => /^\d+$/.test(id));
   let enrichIds = allIds;
   if (allIds.length > ENRICH_BUDGET) {
@@ -587,46 +641,122 @@ async function main() {
     for (const [id, s] of countrySets) {
       if (s.size >= 2) enrichSet.add(id);
     }
-    enrichIds = allIds.filter((id) => enrichSet.has(id));
+    enrichIds = allIds.filter((id) => enrichSet.has(id)).slice(0, ENRICH_BUDGET);
   }
-  console.log(`Enriching ${enrichIds.length}/${allIds.length} unique apps via iTunes Lookup (US primary)...`);
-  const lookupData = await fetchLookupBatch(enrichIds, 'us');
 
-  // Step 3: Per-storefront fallback lookup for non-US regional apps missing from US catalog
-  const missingByCountry = new Map();
-  for (const id of enrichIds) {
-    if (lookupData.has(id)) continue;
-    const home = rssSeed.get(id)?.country || 'jp';
-    if (home === 'us') continue;
-    const bucket = missingByCountry.get(home) || [];
+  // Optional 7-day incremental cache: skip live lookup for already-rated apps when --cache is set
+  const cachedById = new Map();
+  let liveLookupIds = enrichIds;
+  if (useCache && cacheSource?.apps) {
+    liveLookupIds = [];
+    for (const id of enrichIds) {
+      const ca = cacheSource.apps[id];
+      if (ca && ca.hasLookup && Number(ca.ratingCount) > 0) {
+        cachedById.set(id, ca);
+      } else {
+        liveLookupIds.push(id);
+      }
+    }
+    console.log(`Incremental cache (--cache): reusing ${cachedById.size} rated apps from ${cacheSource.fetchedDate} (fetching ${liveLookupIds.length} live)...`);
+  }
+
+  console.log(`Enriching ${liveLookupIds.length}/${allIds.length} unique apps via iTunes Lookup (US primary, budget=${Number.isFinite(ENRICH_BUDGET) ? ENRICH_BUDGET : 'Infinity'})...`);
+  const lookupData = await fetchLookupBatch(liveLookupIds, 'us');
+
+  // Step 3: Per-storefront fallback lookup for apps missing from US catalog OR returning 0 US reviews
+  // that also rank in at least one non-US storefront. Always keep the richer rating record.
+  const fallbackByCountry = new Map();
+  for (const id of liveLookupIds) {
+    const usItem = lookupData.get(id);
+    const usRatingCount = Number(usItem?.userRatingCount ?? 0);
+    if (usItem && usRatingCount > 0) continue;
+    const home = getBestNonUsStorefront(id, markets, rssSeed.get(id)?.country);
+    if (!home || home === 'us') continue;
+    const bucket = fallbackByCountry.get(home) || [];
     bucket.push(id);
-    missingByCountry.set(home, bucket);
+    fallbackByCountry.set(home, bucket);
   }
 
-  let fallbackRecovered = 0;
-  await runPool([...missingByCountry.entries()], 6, async ([cc, ids]) => {
+  let regionalRecovered = 0;
+  await runPool([...fallbackByCountry.entries()], 6, async ([cc, ids]) => {
     const resMap = await fetchLookupBatch(ids, cc);
     for (const [id, val] of resMap.entries()) {
-      if (!lookupData.has(id)) {
+      const existing = lookupData.get(id);
+      const regCount = Number(val?.userRatingCount ?? 0);
+      if (!existing) {
         lookupData.set(id, val);
-        fallbackRecovered += 1;
+        regionalRecovered += 1;
+      } else if (regCount > Number(existing.userRatingCount ?? 0)) {
+        // Keep US pricing/storeUrl/name metadata while taking the richer regional rating record
+        lookupData.set(id, {
+          ...existing,
+          averageUserRating: val.averageUserRating,
+          userRatingCount: val.userRatingCount,
+          description: existing.description || val.description || '',
+          ratingStorefront: cc,
+        });
+        regionalRecovered += 1;
       }
     }
   });
-  console.log(`Lookup enriched: ${lookupData.size}/${enrichIds.length} (${fallbackRecovered} recovered via regional storefronts)`);
 
   // Step 4: Build clean normalized apps dictionary + compute daily deltas if previous snapshot exists
   const apps = {};
   const hasBaseline = Boolean(prev && prev.markets && prev.apps);
+  let valid = 0;
+  let trueZero = 0;
+  let missing = 0;
+  let cacheReused = 0;
 
   for (const [id, seed] of rssSeed.entries()) {
     const lk = lookupData.get(id);
     const prevApp = prev?.apps?.[id];
+    const cacheApp = cachedById.get(id) || (cacheSource?.apps?.[id] ?? null);
+
+    // Reuse cached/prevApp metadata if --cache skipped live lookup OR if live lookup failed transiently
+    const reuseFallback =
+      !lk &&
+      cacheApp &&
+      cacheApp.hasLookup &&
+      Number(cacheApp.ratingCount) > 0;
+
+    if (reuseFallback) {
+      const ratingCount = Number(cacheApp.ratingCount || 0);
+      const ratingDelta =
+        prevApp && hasBaseline && ratingCount > 0 && prevApp.ratingCount > 0
+          ? ratingCount - prevApp.ratingCount
+          : cacheApp.ratingDelta ?? null;
+      apps[id] = {
+        ...cacheApp,
+        id,
+        ratingDelta,
+        hasLookup: true,
+      };
+      cacheReused += 1;
+      valid += 1;
+      continue;
+    }
+
     const ratingCount = Number(lk?.userRatingCount ?? 0);
     const ratingDelta =
       prevApp && hasBaseline && ratingCount > 0 && prevApp.ratingCount > 0
         ? ratingCount - prevApp.ratingCount
         : null;
+    const hasLookup = Boolean(lk);
+    if (!hasLookup) missing += 1;
+    else if (ratingCount > 0) valid += 1;
+    else trueZero += 1;
+
+    const lkPriceUsd =
+      typeof lk?.price === 'number'
+        ? (lk.currency && String(lk.currency).toUpperCase() !== 'USD'
+            ? (seed.priceUsd > 0 ? seed.priceUsd : toUsd(lk.price, lk.currency))
+            : lk.price)
+        : seed.priceUsd;
+    const lkFormattedPrice =
+      lk?.currency && String(lk.currency).toUpperCase() !== 'USD'
+        ? (seed.priceLabel || String(lk.formattedPrice || ''))
+        : String(lk?.formattedPrice || seed.priceLabel || '');
 
     apps[id] = {
       id,
@@ -643,13 +773,25 @@ async function main() {
       version: String(lk?.version || ''),
       releaseDate: String(lk?.releaseDate || '').slice(0, 10),
       updatedDate: String(lk?.currentVersionReleaseDate || '').slice(0, 10),
-      usPrice: typeof lk?.price === 'number' ? lk.price : seed.priceUsd,
-      usFormattedPrice: String(lk?.formattedPrice || seed.priceLabel || ''),
+      usPrice: lkPriceUsd,
+      usFormattedPrice: lkFormattedPrice,
       storeUrl: String(lk?.trackViewUrl || seed.storeUrl || `https://apps.apple.com/app/id${id}`),
       description: '',
-      hasLookup: Boolean(lk),
+      hasLookup,
     };
   }
+  const enrichmentStats = {
+    totalUnique: rssSeed.size,
+    attempted: enrichIds.length,
+    valid,
+    trueZero,
+    missing,
+    regionalRecovered,
+    cacheReused,
+  };
+  console.log(
+    `Lookup enriched: valid=${valid}, trueZero=${trueZero}, missing=${missing}, regionalRecovered=${regionalRecovered}, cacheReused=${cacheReused}`,
+  );
 
   // Backfill merged paid:all tail rows that lack an RSS price (AMT-sourced)
   let priceBackfilled = 0;
@@ -758,6 +900,7 @@ async function main() {
     feedsTotal: rssTaskCount,
     categoryFeeds: COUNTRIES.length * CATEGORY_GENRES.length,
     paidAllStats,
+    enrichmentStats,
     markets: compactMarkets,
     apps,
   };
@@ -798,6 +941,7 @@ async function main() {
     paidAllGte500: paidAllStats.summary.gte500,
     paidAllGte200: paidAllStats.summary.gte200,
     amtCountries: amtOkCountries,
+    enrichmentStats,
     topRisers: topRisers.slice(0, 6),
   };
   const updatedHistory = [

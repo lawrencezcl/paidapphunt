@@ -1,0 +1,508 @@
+import { ArrowLeft, ArrowRight, ExternalLink, Newspaper, Search } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { COPY, genreLabel } from '../lib/i18n';
+import type { AppMeta, GlobalSnapshot, Locale, TeardownArticle, TeardownIndexItem } from '../types';
+import { AppIcon } from './AppIcon';
+
+export interface TeardownsViewProps {
+  items: TeardownIndexItem[];
+  loadingIndex: boolean;
+  activeSlug: string | null;
+  snapshot: GlobalSnapshot;
+  locale: Locale;
+  onSelectSlug: (slug: string | null) => void;
+  onSelectApp: (app: AppMeta, countryKey: string | null) => void;
+}
+
+// In-memory article cache keyed by slug so switching back to an already-read teardown is instant.
+const articleCache = new Map<string, TeardownArticle>();
+
+function formatWordCount(count: number, locale: Locale, unit: string): string {
+  if (!Number.isFinite(count) || count <= 0) return '';
+  if (locale === 'en' && count >= 1000) {
+    return `${(count / 1000).toFixed(1)}k ${unit}`;
+  }
+  return `${count.toLocaleString()} ${unit}`;
+}
+
+export function TeardownsView({
+  items,
+  loadingIndex,
+  activeSlug,
+  snapshot,
+  locale,
+  onSelectSlug,
+  onSelectApp,
+}: TeardownsViewProps) {
+  const t = COPY[locale];
+  const [query, setQuery] = useState('');
+  const [genreFilter, setGenreFilter] = useState<string>('all');
+  const [article, setArticle] = useState<TeardownArticle | null>(null);
+  const [articleLoading, setArticleLoading] = useState(false);
+  const [articleError, setArticleError] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
+
+  useEffect(() => {
+    if (!activeSlug) {
+      setArticle(null);
+      setArticleError(null);
+      setArticleLoading(false);
+      return;
+    }
+
+    const cached = articleCache.get(activeSlug);
+    if (cached) {
+      setArticle(cached);
+      setArticleError(null);
+      setArticleLoading(false);
+      window.scrollTo({ top: 0 });
+      return;
+    }
+
+    let cancelled = false;
+    setArticle(null);
+    setArticleError(null);
+    setArticleLoading(true);
+    window.scrollTo({ top: 0 });
+
+    fetch(`/data/teardowns/${encodeURIComponent(activeSlug)}.json`)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json() as Promise<TeardownArticle>;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        articleCache.set(activeSlug, data);
+        setArticle(data);
+        setArticleLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setArticleError(err instanceof Error ? err.message : 'Network error');
+        setArticleLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSlug, retryToken]);
+
+  const genres = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of items) {
+      const key = item.genreId || item.genreLabel;
+      if (key && !map.has(key)) {
+        map.set(key, genreLabel(item.genreId, locale, item.genreLabel));
+      }
+    }
+    return [...map.entries()];
+  }, [items, locale]);
+
+  const filteredItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items.filter((item) => {
+      if (genreFilter !== 'all') {
+        const key = item.genreId || item.genreLabel;
+        if (key !== genreFilter) return false;
+      }
+      if (!q) return true;
+      return `${item.title} ${item.appName} ${item.developer} ${item.summary} ${item.genreLabel}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [items, query, genreFilter]);
+
+  if (activeSlug) {
+    const indexMeta = items.find((i) => i.slug === activeSlug) ?? null;
+    const displayMeta = article ?? indexMeta;
+    const linkedApp = displayMeta ? snapshot.apps[displayMeta.appId] ?? null : null;
+    const canonicalHref = `/teardown/${encodeURIComponent(activeSlug)}/`;
+    const related = items.filter((i) => i.slug !== activeSlug).slice(0, 3);
+
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 lg:px-8 space-y-5">
+        {/* Top Action Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => onSelectSlug(null)}
+            className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium cursor-pointer transition-opacity hover:opacity-80"
+            style={{
+              borderColor: 'var(--border)',
+              background: 'var(--surface)',
+              color: 'var(--fg)',
+            }}
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            {t.teardownBack}
+          </button>
+
+          <a
+            href={canonicalHref}
+            className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-mono-num transition-opacity hover:opacity-80"
+            style={{
+              borderColor: 'var(--border)',
+              background: 'var(--surface)',
+              color: 'var(--fg-muted)',
+            }}
+          >
+            {t.teardownStaticUrl}: {canonicalHref}
+            <ExternalLink className="h-3 w-3 shrink-0" />
+          </a>
+        </div>
+
+        <article
+          className="rounded-2xl border p-5 sm:p-8 space-y-6"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
+        >
+          {/* Article Header */}
+          {displayMeta && (
+            <header className="space-y-4 border-b pb-6" style={{ borderColor: 'var(--border)' }}>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span
+                  className="rounded-md px-2 py-0.5 font-semibold"
+                  style={{
+                    background: 'color-mix(in srgb, var(--accent) 14%, transparent)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  {genreLabel(displayMeta.genreId, locale, displayMeta.genreLabel)}
+                </span>
+                {displayMeta.date && (
+                  <span className="font-mono-num" style={{ color: 'var(--fg-muted)' }}>
+                    {displayMeta.date}
+                  </span>
+                )}
+                {displayMeta.wordCount > 0 && (
+                  <span className="font-mono-num" style={{ color: 'var(--fg-muted)' }}>
+                    · {formatWordCount(displayMeta.wordCount, locale, t.teardownWordUnit)}
+                  </span>
+                )}
+              </div>
+
+              <h1
+                className="text-xl sm:text-3xl font-bold tracking-tight leading-snug"
+                style={{ color: 'var(--fg)' }}
+              >
+                {displayMeta.title}
+              </h1>
+
+              {displayMeta.summary && (
+                <p className="text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                  {displayMeta.summary}
+                </p>
+              )}
+
+              {/* Linked App Bar */}
+              <div
+                className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border p-3.5"
+                style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  {linkedApp ? (
+                    <AppIcon name={linkedApp.name} src={linkedApp.icon} size="md" />
+                  ) : (
+                    <div
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
+                      style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
+                    >
+                      <Newspaper className="h-4 w-4" style={{ color: 'var(--accent)' }} />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                      {linkedApp?.name || displayMeta.appName}
+                    </div>
+                    <div className="truncate text-xs" style={{ color: 'var(--fg-muted)' }}>
+                      {linkedApp?.developer || displayMeta.developer}
+                      {linkedApp?.usFormattedPrice ? ` · ${linkedApp.usFormattedPrice}` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                {linkedApp && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectApp(linkedApp, null)}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90"
+                    style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+                  >
+                    {t.teardownOpenApp}
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </header>
+          )}
+
+          {/* Article Body */}
+          {articleLoading ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-16">
+              <div
+                className="h-7 w-7 animate-spin rounded-full border-2 border-t-transparent"
+                style={{ borderColor: 'var(--border-strong)', borderTopColor: 'var(--accent)' }}
+              />
+              <p className="text-xs font-medium" style={{ color: 'var(--fg-muted)' }}>
+                {t.teardownLoading}
+              </p>
+            </div>
+          ) : articleError ? (
+            <div className="py-12 text-center space-y-4">
+              <p className="text-sm font-semibold" style={{ color: 'var(--fg)' }}>
+                {t.teardownLoadError}
+              </p>
+              <p className="text-xs font-mono-num" style={{ color: 'var(--fg-muted)' }}>
+                {articleError}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRetryToken((n) => n + 1)}
+                  className="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
+                  style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+                >
+                  {t.retry}
+                </button>
+                <a
+                  href={canonicalHref}
+                  className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-medium"
+                  style={{ borderColor: 'var(--border)', color: 'var(--fg)' }}
+                >
+                  {t.teardownStaticUrl}
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            </div>
+          ) : article ? (
+            // Source trust: article.html is build-time pre-rendered from local content/teardowns/*.md
+            // and served same-origin at /data/teardowns/<slug>.json (never arbitrary user HTML).
+            <div
+              className="teardown-prose"
+              dangerouslySetInnerHTML={{ __html: article.html }}
+            />
+          ) : null}
+        </article>
+
+        {/* Bottom Actions + Related Teardowns */}
+        {related.length > 0 && (
+          <section className="space-y-3 pt-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--fg-muted)' }}>
+              {t.teardownRelated}
+            </h2>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {related.map((item) => (
+                <button
+                  key={item.slug}
+                  type="button"
+                  onClick={() => onSelectSlug(item.slug)}
+                  className="flex flex-col justify-between gap-2 rounded-2xl border p-4 text-left cursor-pointer transition-colors hover:bg-[var(--surface-muted)]"
+                  style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
+                >
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-mono-num" style={{ color: 'var(--accent)' }}>
+                      {genreLabel(item.genreId, locale, item.genreLabel)}
+                    </div>
+                    <div className="text-xs font-bold leading-snug line-clamp-2" style={{ color: 'var(--fg)' }}>
+                      {item.title}
+                    </div>
+                  </div>
+                  <div className="text-[11px] font-mono-num" style={{ color: 'var(--fg-muted)' }}>
+                    {item.appName} · {item.date}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 space-y-5">
+      {/* Header */}
+      <div
+        className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b pb-5"
+        style={{ borderColor: 'var(--border)' }}
+      >
+        <div className="space-y-1">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
+            {t.teardownTitle}
+          </h1>
+          <p className="text-xs sm:text-sm" style={{ color: 'var(--fg-muted)' }}>
+            {t.teardownSubtitle}
+          </p>
+        </div>
+        <div className="text-xs font-mono-num" style={{ color: 'var(--fg-muted)' }}>
+          {filteredItems.length} / {items.length}
+        </div>
+      </div>
+
+      {/* Search & Genre Filter */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setGenreFilter('all')}
+            className="rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap"
+            style={{
+              borderColor: genreFilter === 'all' ? 'var(--accent)' : 'var(--border)',
+              background: genreFilter === 'all' ? 'var(--accent)' : 'var(--surface-solid)',
+              color: genreFilter === 'all' ? 'var(--accent-fg)' : 'var(--fg-muted)',
+            }}
+          >
+            {t.teardownAllGenres}
+          </button>
+          {genres.map(([key, label]) => {
+            const active = genreFilter === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setGenreFilter(key)}
+                className="rounded-lg border px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap"
+                style={{
+                  borderColor: active ? 'var(--accent)' : 'var(--border)',
+                  background: active ? 'var(--accent)' : 'var(--surface-solid)',
+                  color: active ? 'var(--accent-fg)' : 'var(--fg-muted)',
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="relative w-full sm:w-72">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
+            style={{ color: 'var(--fg-muted)' }}
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t.teardownSearchPlaceholder}
+            className="w-full rounded-xl border py-2 pl-8 pr-3 text-xs outline-none"
+            style={{
+              borderColor: 'var(--border)',
+              background: 'var(--surface-solid)',
+              color: 'var(--fg)',
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Article Cards */}
+      {loadingIndex ? (
+        <div
+          className="rounded-2xl border p-14 text-center space-y-3"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
+        >
+          <div
+            className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-t-transparent"
+            style={{ borderColor: 'var(--border-strong)', borderTopColor: 'var(--accent)' }}
+          />
+          <p className="text-xs font-medium" style={{ color: 'var(--fg-muted)' }}>
+            {t.teardownLoading}
+          </p>
+        </div>
+      ) : filteredItems.length === 0 ? (
+        <div
+          className="rounded-2xl border p-14 text-center space-y-3"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
+        >
+          <Newspaper className="mx-auto h-7 w-7 opacity-40" />
+          <p className="text-sm" style={{ color: 'var(--fg-muted)' }}>
+            {t.teardownEmpty}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {filteredItems.map((item) => {
+            const linkedApp = snapshot.apps[item.appId] ?? null;
+            return (
+              <button
+                key={item.slug}
+                type="button"
+                onClick={() => onSelectSlug(item.slug)}
+                className="group flex flex-col justify-between gap-4 rounded-2xl border p-5 text-left cursor-pointer transition-colors hover:bg-[var(--surface-muted)]"
+                style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
+              >
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {linkedApp ? (
+                        <AppIcon name={linkedApp.name} src={linkedApp.icon} size="sm" />
+                      ) : (
+                        <div
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border"
+                          style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+                        >
+                          <Newspaper className="h-4 w-4" style={{ color: 'var(--accent)' }} />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold" style={{ color: 'var(--fg)' }}>
+                          {item.appName}
+                        </div>
+                        <div className="truncate text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                          {item.developer}
+                        </div>
+                      </div>
+                    </div>
+
+                    <span
+                      className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold"
+                      style={{
+                        background: 'color-mix(in srgb, var(--accent) 14%, transparent)',
+                        color: 'var(--accent)',
+                      }}
+                    >
+                      {genreLabel(item.genreId, locale, item.genreLabel)}
+                    </span>
+                  </div>
+
+                  <h2
+                    className="text-base font-bold leading-snug line-clamp-2"
+                    style={{ color: 'var(--fg)' }}
+                  >
+                    {item.title}
+                  </h2>
+
+                  {item.summary && (
+                    <p
+                      className="text-xs leading-relaxed line-clamp-3"
+                      style={{ color: 'var(--fg-muted)' }}
+                    >
+                      {item.summary}
+                    </p>
+                  )}
+                </div>
+
+                <div
+                  className="flex items-center justify-between gap-2 border-t pt-3 text-xs"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  <span className="font-mono-num" style={{ color: 'var(--fg-muted)' }}>
+                    {item.date}
+                    {item.wordCount > 0
+                      ? ` · ${formatWordCount(item.wordCount, locale, t.teardownWordUnit)}`
+                      : ''}
+                  </span>
+                  <span
+                    className="inline-flex items-center gap-1 font-semibold whitespace-nowrap"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    {t.teardownOpenArticle}
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

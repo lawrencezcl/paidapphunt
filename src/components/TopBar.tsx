@@ -36,6 +36,8 @@ export function TopBar({
   const tabs: Array<{ id: ActiveTab; label: string; icon: typeof Globe2; badge?: number }> = [
     { id: 'globe', label: t.navGlobe, icon: Globe2 },
     { id: 'directory', label: t.navDirectory, icon: List },
+    { id: 'teardowns', label: t.navTeardown, icon: Newspaper },
+    { id: 'search', label: t.navSearch, icon: Search },
     { id: 'saved', label: t.navSaved, icon: Bookmark, badge: savedCount > 0 ? savedCount : undefined },
     ...(showSubmit
       ? [{ id: 'submit' as ActiveTab, label: t.navSubmit, icon: Rocket }]
@@ -91,8 +93,12 @@ export function TopBar({
           )}
         </div>
 
-        {/* Zone 2: 3 Clean Primary Navigation Tabs */}
-        <nav aria-label="Primary" className="flex items-center gap-0.5 sm:gap-1 rounded-xl p-0.5 sm:p-1" style={{ background: 'var(--surface-muted)' }}>
+        {/* Primary Navigation Tabs */}
+        <nav
+          aria-label="Primary"
+          className="flex min-w-0 items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar rounded-xl p-0.5 sm:p-1"
+          style={{ background: 'var(--surface-muted)' }}
+        >
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -101,8 +107,10 @@ export function TopBar({
                 key={tab.id}
                 type="button"
                 aria-current={active ? 'page' : undefined}
+                aria-label={tab.label}
+                title={tab.label}
                 onClick={() => onSelectTab(tab.id)}
-                className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1 sm:gap-1.5 rounded-lg px-2 md:px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
                 style={{
                   background: active ? 'var(--surface-solid)' : 'transparent',
                   color: active ? 'var(--fg)' : 'var(--fg-muted)',
@@ -110,7 +118,7 @@ export function TopBar({
                 }}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden sm:inline">{tab.label}</span>
+                <span className="hidden md:inline">{tab.label}</span>
                 {tab.badge !== undefined && (
                   <span
                     className="rounded-full px-1 py-0.5 text-[10px] font-mono-num font-semibold leading-none"
@@ -122,15 +130,6 @@ export function TopBar({
               </button>
             );
           })}
-          {/* Teardown hub: build-time SSG section, full-page nav out of the SPA */}
-          <a
-            href="/teardown/"
-            className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap"
-            style={{ color: 'var(--fg-muted)' }}
-          >
-            <Newspaper className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden sm:inline">{t.navTeardown}</span>
-          </a>
         </nav>
 
         {/* Zone 3: Global Utilities (Search ⌘K, Language, Theme) */}

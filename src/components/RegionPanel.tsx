@@ -165,12 +165,18 @@ export function RegionPanel({
           {top10.map((row) => {
             const app = snapshot.apps[row.id];
             if (!app) return null;
+            const hasRating = app.rating !== null && app.ratingCount > 0;
+            const ratingText = hasRating
+              ? `${app.rating!.toFixed(1)}★`
+              : app.hasLookup
+                ? t.ratingNoReviews
+                : t.ratingPending;
             return (
               <button
                 key={`${metric.chartKey}-${row.id}`}
                 type="button"
                 onClick={() => onSelectApp(app, m.code.toLowerCase(), metric.chartKey)}
-                title={`#${row.r} ${app.name} · ${row.p}${app.rating ? ` · ${app.rating}★` : ''}`}
+                title={`#${row.r} ${app.name} · ${row.p} · ${ratingText}`}
                 className="group flex flex-col items-center gap-1 rounded-xl p-1.5 transition-transform hover:-translate-y-0.5 cursor-pointer"
                 style={{ background: 'var(--surface-muted)' }}
               >
@@ -198,6 +204,12 @@ export function RegionPanel({
                   style={{ color: 'var(--fg-muted)' }}
                 >
                   {row.p || (row.usd > 0 ? `$${row.usd}` : 'Free')}
+                </span>
+                <span
+                  className="w-full truncate text-center text-[9.5px] leading-none"
+                  style={{ color: hasRating ? 'var(--fg-muted)' : 'var(--fg-subtle)' }}
+                >
+                  {ratingText}
                 </span>
               </button>
             );
@@ -228,7 +240,13 @@ export function RegionPanel({
                     {app.name}
                   </div>
                   <div className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--fg-muted)' }}>
-                    {app.rating !== null && <span>{app.rating.toFixed(1)}★</span>}
+                    {app.rating !== null && app.ratingCount > 0 ? (
+                      <span>{app.rating.toFixed(1)}★</span>
+                    ) : app.hasLookup ? (
+                      <span style={{ color: 'var(--fg-subtle)' }}>{t.ratingNoReviews}</span>
+                    ) : (
+                      <span style={{ color: 'var(--fg-subtle)' }}>{t.ratingPending}</span>
+                    )}
                     {row.d === 'new' && (
                       <span className="font-semibold" style={{ color: 'var(--cool)' }}>
                         {t.newEntry}

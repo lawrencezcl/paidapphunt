@@ -3,6 +3,19 @@ Allow: /
 Disallow: /admin
 Disallow: /api/
 
+# Block high-volume SEO scraper bots
+User-agent: AhrefsBot
+Disallow: /
+
+User-agent: SemrushBot
+Disallow: /
+
+User-agent: MJ12bot
+Disallow: /
+
+User-agent: DotBot
+Disallow: /
+
 # AI crawlers explicitly welcome (GEO)
 User-agent: GPTBot
 Allow: /

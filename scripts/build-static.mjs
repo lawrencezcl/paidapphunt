@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 /**
  * PaidAppHunt v2 — Build-time Static Rendering (SSG)
@@ -747,34 +748,8 @@ console.log(
   `build-static appendix: wrote ${categoryPagesWritten} category hub pages, annotated ${marketPagesAnnotated} market pages with deep links`,
 );
 
-// ---------------------------------------------------------------------------
-// sitemap.xml
-// ---------------------------------------------------------------------------
-
-const sitemapEntries = [
-  { path: '/', priority: '1.0', changefreq: 'daily' },
-  { path: '/submit', priority: '0.7', changefreq: 'monthly' },
-  ...marketEntries.map(([code]) => ({ path: `/market/${code}/`, priority: '0.8', changefreq: 'daily' })),
-  ...topAppIds.map((id) => ({ path: `/app/${id}/`, priority: '0.6', changefreq: 'daily' })),
-  ...categoryHubUrls,
-];
-
-const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${sitemapEntries
-  .map(
-    ({ path: p, priority, changefreq }) => `  <url>
-    <loc>${escapeXml(`${SITE_URL}${p === '/' ? '/' : p}`)}</loc>
-    <!-- trailing slash kept to match Cloudflare Pages 308 redirect target (canonical unification) -->
-    <lastmod>${escapeXml(dataDate)}</lastmod>
-    <changefreq>${changefreq}</changefreq>
-    <priority>${priority}</priority>
-  </url>`,
-  )
-  .join('\n')}
-</urlset>
-`;
-fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
+// (sitemap.xml is assembled and deduplicated once at the end of the build,
+// after markets, apps, categories, teardowns, and indexable tag hubs are written.)
 
 // ---------------------------------------------------------------------------
 // Teardown long-form articles: /teardown/<slug>/  (content/teardowns/*.md)
@@ -825,12 +800,23 @@ function parseMarkdownFrontMatter(raw) {
   return { data, body: text.slice(match[0].length) };
 }
 
+function sanitizeMarkdownUrl(rawEscapedUrl) {
+  const url = String(rawEscapedUrl || '').trim();
+  if (/^(https?:\/\/|mailto:|\/(?!\/)|\.{1,2}\/|#)/i.test(url)) return url;
+  return null;
+}
+
 function renderInlineMarkdown(text) {
   let s = escapeHtml(text);
   s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');
   s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/(^|[\s（(【「『])\*([^*\n]+)\*/g, '$1<em>$2</em>');
-  s = s.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, '<a href="$2">$1</a>');
+  s = s.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_, label, rawUrl) => {
+    const safeUrl = sanitizeMarkdownUrl(rawUrl);
+    if (!safeUrl) return label;
+    const relAttr = /^https?:\/\//i.test(safeUrl) ? ' rel="noopener noreferrer"' : '';
+    return `<a href="${safeUrl}"${relAttr}>${label}</a>`;
+  });
   return s;
 }
 
@@ -963,13 +949,15 @@ const teardownDocs = teardownFiles
     );
     const appId = String(data.app_id || '').replace(/\D/g, '');
     const linkedApp = appId ? apps[appId] : undefined;
+    const genreId = String(data.genre || (linkedApp ? linkedApp.genreId : '') || '').trim();
     return {
       slug,
       title: data.title || slug,
       appId,
       appName: data.app_name || (linkedApp ? linkedApp.name : '') || '付费 App',
       developer: data.developer || (linkedApp ? linkedApp.developer : '') || '',
-      genreLabel: teardownGenreLabel(data.genre || (linkedApp ? linkedApp.genreId : '')),
+      genreId,
+      genreLabel: teardownGenreLabel(genreId),
       date: data.date || dataDate,
       summary: data.summary || '',
       wordCount: Number(data.word_count) || String(body || '').replace(/\s+/g, '').length,
@@ -978,6 +966,46 @@ const teardownDocs = teardownFiles
     };
   })
   .sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
+
+// Emit in-SPA teardown JSON payloads (pre-rendered safe HTML — 0 KB runtime markdown parser)
+const TEARDOWN_DATA_DIR = path.join(DIST_DIR, 'data', 'teardowns');
+fs.mkdirSync(TEARDOWN_DATA_DIR, { recursive: true });
+const teardownsIndex = teardownDocs.map((doc) => ({
+  slug: doc.slug,
+  title: doc.title,
+  appId: doc.appId,
+  appName: doc.appName,
+  developer: doc.developer,
+  genreId: doc.genreId,
+  genreLabel: doc.genreLabel,
+  date: doc.date,
+  summary: doc.summary,
+  wordCount: doc.wordCount,
+}));
+fs.writeFileSync(
+  path.join(DIST_DIR, 'data', 'teardowns-index.json'),
+  JSON.stringify(teardownsIndex),
+  'utf8',
+);
+for (const doc of teardownDocs) {
+  fs.writeFileSync(
+    path.join(TEARDOWN_DATA_DIR, `${doc.slug}.json`),
+    JSON.stringify({
+      slug: doc.slug,
+      title: doc.title,
+      appId: doc.appId,
+      appName: doc.appName,
+      developer: doc.developer,
+      genreId: doc.genreId,
+      genreLabel: doc.genreLabel,
+      date: doc.date,
+      summary: doc.summary,
+      wordCount: doc.wordCount,
+      html: doc.bodyHtml,
+    }),
+    'utf8',
+  );
+}
 
 const TEARDOWN_ARTICLE_CSS = `
   article.teardown { max-width: 760px; }
@@ -1182,30 +1210,395 @@ ${pageFooter(dataDate, marketLinks)}`;
   fs.writeFileSync(path.join(DIST_DIR, 'teardown', 'index.html'), html, 'utf8');
 }
 
-// Teardown URLs → sitemap.xml (append before </urlset>)
-if (teardownDocs.length > 0) {
-  const teardownSitemapUrls = [
-    { path: '/teardown/', lastmod: dataDate },
-    ...teardownDocs.map((doc) => ({ path: `/teardown/${doc.slug}/`, lastmod: doc.date })),
-  ];
-  const teardownUrlXml = teardownSitemapUrls
-    .map(
-      ({ path: p, lastmod }) => `  <url>
-    <loc>${escapeXml(`${SITE_URL}${p}`)}</loc>
-    <lastmod>${escapeXml(lastmod)}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.6</priority>
-  </url>`,
-    )
-    .join('\n');
-  const sitemapFile = path.join(DIST_DIR, 'sitemap.xml');
-  const existingSitemap = fs.readFileSync(sitemapFile, 'utf8');
-  fs.writeFileSync(
-    sitemapFile,
-    existingSitemap.replace('</urlset>', `${teardownUrlXml}\n</urlset>`),
-    'utf8',
-  );
+// ---------------------------------------------------------------------------
+// Selective high-value tag hub pages: /tag/<tag>/  (public/data/tags.json)
+//
+// Only curated tags with `indexable === true` and >= 15 real apps are emitted,
+// capped at 60 pages to prevent scaled thin-page bloat.
+// ---------------------------------------------------------------------------
+
+const TAGS_FILE = path.resolve('public/data/tags.json');
+const TAG_HUB_LIMIT = 60;
+const TAG_MIN_APPS = 15;
+const TAG_HUB_TOP_N = 50;
+const topAppSet = new Set(topAppIds);
+const tagHubUrls = [];
+let tagPagesWritten = 0;
+
+function formatTagLabel(slug) {
+  return String(slug || '')
+    .split('-')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
 }
+
+function normalizeTagEntries(raw) {
+  if (!raw || typeof raw !== 'object') return [];
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (Array.isArray(raw.tags)) {
+    list = raw.tags;
+  } else if (Array.isArray(raw.items)) {
+    list = raw.items;
+  } else if (raw.tags && typeof raw.tags === 'object') {
+    list = Object.entries(raw.tags).map(([k, v]) => ({ slug: k, ...(v && typeof v === 'object' ? v : {}) }));
+  } else {
+    list = Object.entries(raw)
+      .filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v))
+      .map(([k, v]) => ({ slug: k, ...v }));
+  }
+
+  // Optional reverse lookup map if tag entries omit explicit appIds
+  const reverseMap = raw.appTags || raw.byApp;
+  const reverseByTag = new Map();
+  if (reverseMap && typeof reverseMap === 'object' && !Array.isArray(reverseMap)) {
+    for (const [appId, tagList] of Object.entries(reverseMap)) {
+      if (!Array.isArray(tagList)) continue;
+      for (const t of tagList) {
+        const key = String(t || '').trim().toLowerCase();
+        if (!key) continue;
+        if (!reverseByTag.has(key)) reverseByTag.set(key, []);
+        reverseByTag.get(key).push(String(appId));
+      }
+    }
+  }
+
+  const seenSlugs = new Set();
+  const normalized = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object' || entry.indexable !== true) continue;
+    const slug = String(entry.slug ?? entry.tag ?? entry.id ?? '').trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(slug) || seenSlugs.has(slug)) continue;
+    seenSlugs.add(slug);
+
+    const rawAppIds = Array.isArray(entry.appIds)
+      ? entry.appIds
+      : Array.isArray(entry.apps)
+        ? entry.apps.map((item) => (item && typeof item === 'object' ? item.id : item))
+        : reverseByTag.get(slug) || [];
+
+    const appIds = [...new Set(rawAppIds.map((id) => String(id).trim()).filter((id) => id && apps[id]))];
+    if (appIds.length < TAG_MIN_APPS) continue;
+
+    normalized.push({
+      slug,
+      label: String(entry.label || entry.name || formatTagLabel(slug)).trim(),
+      description: String(entry.description || entry.summary || '').trim(),
+      appIds,
+    });
+  }
+
+  return normalized
+    .sort((a, b) => b.appIds.length - a.appIds.length || a.slug.localeCompare(b.slug))
+    .slice(0, TAG_HUB_LIMIT);
+}
+
+if (!fs.existsSync(TAGS_FILE)) {
+  console.log('build-static: public/data/tags.json not found — skipping /tag/ hub pages');
+} else {
+  let tagsRaw = null;
+  try {
+    tagsRaw = JSON.parse(fs.readFileSync(TAGS_FILE, 'utf8'));
+  } catch (err) {
+    console.warn(`build-static: failed to parse ${TAGS_FILE} (${err.message}) — skipping /tag/ hub pages`);
+  }
+
+  const eligibleTags = tagsRaw ? normalizeTagEntries(tagsRaw) : [];
+  for (const tag of eligibleTags) {
+    const rankedApps = tag.appIds
+      .map((id) => {
+        const fp = appFootprint.get(id);
+        let bestRank = Infinity;
+        let minUsd = null;
+        let maxUsd = null;
+        if (fp) {
+          for (const rec of fp.values()) {
+            if (rec.rank < bestRank) bestRank = rec.rank;
+            const usd = Number(rec.usd);
+            if (Number.isFinite(usd) && usd > 0) {
+              minUsd = minUsd === null ? usd : Math.min(minUsd, usd);
+              maxUsd = maxUsd === null ? usd : Math.max(maxUsd, usd);
+            }
+          }
+        }
+        return {
+          id,
+          countryCount: fp ? fp.size : 0,
+          bestRank,
+          appearances: paidOccurrences.get(id) || 0,
+          minUsd,
+          maxUsd,
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.countryCount - a.countryCount ||
+          a.bestRank - b.bestRank ||
+          b.appearances - a.appearances ||
+          a.id.localeCompare(b.id),
+      )
+      .slice(0, TAG_HUB_TOP_N);
+
+    const canonicalPath = `/tag/${tag.slug}/`;
+    const title = clampText(`Best Paid ${tag.label} iOS Apps (${tag.appIds.length} Tracked) · PaidAppHunt`, 65);
+    const description = clampText(
+      tag.description ||
+        `${tag.appIds.length} paid iOS ${tag.label.toLowerCase()} apps tracked across 40 App Store Top Paid storefronts, ranked by country footprint. Updated ${dataDate}.`,
+      158,
+    );
+    const leadApp = apps[rankedApps[0].id];
+    const ogImage = leadApp && leadApp.icon ? leadApp.icon : undefined;
+
+    const rowsHtml = rankedApps
+      .map((rec, i) => {
+        const app = apps[rec.id];
+        const name = app ? app.name : `App ${rec.id}`;
+        const developer = app ? app.developer : '';
+        const icon = app && app.icon ? `<img src="${escapeHtml(app.icon)}" alt="" loading="lazy" />` : '';
+        const appHref = topAppSet.has(rec.id) ? `/app/${rec.id}/` : app?.storeUrl || appStoreLink(rec.id);
+        const relAttr = topAppSet.has(rec.id) ? '' : ' rel="noopener nofollow"';
+        const rating =
+          app && app.rating
+            ? `${app.rating.toFixed(1)}★ <span class="count">${Intl.NumberFormat('en').format(app.ratingCount || 0)}</span>`
+            : '—';
+        const usdLabel =
+          rec.minUsd !== null && rec.maxUsd !== null
+            ? rec.minUsd === rec.maxUsd
+              ? `~$${rec.minUsd.toFixed(2)}`
+              : `~$${rec.minUsd.toFixed(2)}–${rec.maxUsd.toFixed(2)}`
+            : app?.usFormattedPrice || '—';
+        return `        <tr>
+          <td class="rank">${i + 1}</td>
+          <td><div class="app-cell">${icon}<div><a href="${escapeHtml(appHref)}"${relAttr}>${escapeHtml(name)}</a><div class="dev">${escapeHtml(developer)}</div></div></div></td>
+          <td>${rec.countryCount} / 40</td>
+          <td class="price">${escapeHtml(usdLabel)}</td>
+          <td class="rating">${rating}</td>
+        </tr>`;
+      })
+      .join('\n');
+
+    const itemList = rankedApps.map((rec, i) => {
+      const app = apps[rec.id];
+      const itemUrl = topAppSet.has(rec.id) ? `${SITE_URL}/app/${rec.id}/` : app?.storeUrl || appStoreLink(rec.id);
+      return {
+        '@type': 'ListItem',
+        position: i + 1,
+        name: app ? app.name : `App ${rec.id}`,
+        url: itemUrl,
+      };
+    });
+
+    const jsonLd = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'CollectionPage',
+          name: title,
+          url: `${SITE_URL}${canonicalPath}`,
+          description,
+          inLanguage: 'en',
+          dateModified: dataDate,
+          isPartOf: { '@type': 'WebSite', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+          about: { '@type': 'Thing', name: `${tag.label} Paid iOS Apps` },
+        },
+        {
+          '@type': 'ItemList',
+          name: `Best Paid ${tag.label} iOS Apps — ${dataDate}`,
+          numberOfItems: itemList.length,
+          itemListElement: itemList,
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+            { '@type': 'ListItem', position: 2, name: 'Tags', item: `${SITE_URL}/tag/` },
+            { '@type': 'ListItem', position: 3, name: tag.label, item: `${SITE_URL}${canonicalPath}` },
+          ],
+        },
+      ],
+    };
+
+    const html = `${pageHead({ title, description, canonicalPath, jsonLd, ogImage })}
+      <h1>Paid ${escapeHtml(tag.label)} iOS Apps</h1>
+      <p class="subtitle">Top ${rankedApps.length} of ${tag.appIds.length} tracked paid iOS apps tagged <code>${escapeHtml(tag.slug)}</code>, ranked by 40-country App Store Top Paid footprint.</p>
+      <p class="meta-line">Data updated ${escapeHtml(dataDate)} · <a href="/tag/">All curated tags</a> · <a href="/search">Search all apps</a></p>
+      <table>
+        <thead>
+          <tr><th>#</th><th>App</th><th>Countries</th><th>USD est.</th><th>Rating</th></tr>
+        </thead>
+        <tbody>
+${rowsHtml}
+        </tbody>
+      </table>
+      <p><a href="/search">Search &amp; filter the full catalog →</a></p>
+      <a class="cta" href="/">Open the interactive 40-country globe →</a>
+${pageFooter(dataDate, marketLinks)}`;
+
+    const dir = path.join(DIST_DIR, 'tag', tag.slug);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'index.html'), html, 'utf8');
+    tagHubUrls.push({ path: canonicalPath, priority: '0.6', changefreq: 'weekly', lastmod: dataDate });
+    tagPagesWritten += 1;
+  }
+
+  if (eligibleTags.length > 0) {
+    const canonicalPath = '/tag/';
+    const title = `Curated Paid iOS App Tags (${eligibleTags.length} Hubs) · PaidAppHunt`;
+    const description = clampText(
+      `Browse ${eligibleTags.length} curated, high-signal paid iOS app topic hubs built from 40-country App Store Top Paid chart snapshots. Updated ${dataDate}.`,
+      158,
+    );
+    const jsonLd = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'CollectionPage',
+          name: title,
+          url: `${SITE_URL}${canonicalPath}`,
+          description,
+          inLanguage: 'en',
+          dateModified: dataDate,
+          isPartOf: { '@type': 'WebSite', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+        },
+        {
+          '@type': 'ItemList',
+          name: 'Curated Paid iOS App Tag Hubs',
+          numberOfItems: eligibleTags.length,
+          itemListElement: eligibleTags.map((tag, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            name: `${tag.label} (${tag.appIds.length} apps)`,
+            url: `${SITE_URL}/tag/${tag.slug}/`,
+          })),
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+            { '@type': 'ListItem', position: 2, name: 'Tags', item: `${SITE_URL}${canonicalPath}` },
+          ],
+        },
+      ],
+    };
+    const linksHtml = eligibleTags
+      .map(
+        (tag) =>
+          `<li><a href="/tag/${tag.slug}/">${escapeHtml(tag.label)}</a> — ${tag.appIds.length} tracked paid apps</li>`,
+      )
+      .join('\n      ');
+    const html = `${pageHead({ title, description, canonicalPath, jsonLd })}
+      <h1>Curated Paid App Tags</h1>
+      <p class="subtitle">${eligibleTags.length} indexable topic hubs (minimum ${TAG_MIN_APPS} tracked paid apps per tag, capped at ${TAG_HUB_LIMIT}).</p>
+      <p class="meta-line">Data updated ${escapeHtml(dataDate)} · <a href="/search">Search all apps</a></p>
+      <ul>
+      ${linksHtml}
+      </ul>
+      <p><a href="/search">Search &amp; filter the full catalog →</a></p>
+      <a class="cta" href="/">Open the interactive 40-country globe →</a>
+${pageFooter(dataDate, marketLinks)}`;
+    fs.mkdirSync(path.join(DIST_DIR, 'tag'), { recursive: true });
+    fs.writeFileSync(path.join(DIST_DIR, 'tag', 'index.html'), html, 'utf8');
+    tagHubUrls.push({ path: canonicalPath, priority: '0.5', changefreq: 'weekly', lastmod: dataDate });
+    tagPagesWritten += 1;
+  }
+
+  console.log(`build-static: wrote ${tagPagesWritten} tag hub pages (${eligibleTags.length} indexable tags) → dist/tag/`);
+}
+
+// ---------------------------------------------------------------------------
+// Performance payload: dist/data/global-core.json (additive slim snapshot)
+// Leaves public/data/global-charts.json & dist/data/global-charts.json untouched.
+// ---------------------------------------------------------------------------
+
+const CORE_PAID_ALL_LIMIT = 50;
+const CORE_OTHER_CHART_LIMIT = 25;
+const coreUsedAppIds = new Set();
+const coreMarkets = {};
+for (const [code, market] of marketEntries) {
+  const coreCharts = {};
+  for (const [chartKey, rows] of Object.entries(market.charts || {})) {
+    const limit = chartKey === 'paid:all' ? CORE_PAID_ALL_LIMIT : CORE_OTHER_CHART_LIMIT;
+    const sliced = (rows || []).slice(0, limit);
+    coreCharts[chartKey] = sliced;
+    for (const row of sliced) coreUsedAppIds.add(String(row.id));
+  }
+  coreMarkets[code] = { ...market, charts: coreCharts };
+}
+const coreApps = {};
+for (const id of coreUsedAppIds) {
+  if (apps[id]) coreApps[id] = apps[id];
+}
+const corePayload = JSON.stringify({
+  ...snapshot,
+  isCore: true,
+  coreLimits: { paidAll: CORE_PAID_ALL_LIMIT, otherCharts: CORE_OTHER_CHART_LIMIT },
+  markets: coreMarkets,
+  apps: coreApps,
+});
+const DATA_DIST_DIR = path.join(DIST_DIR, 'data');
+fs.mkdirSync(DATA_DIST_DIR, { recursive: true });
+const CORE_OUT_FILE = path.join(DATA_DIST_DIR, 'global-core.json');
+fs.writeFileSync(CORE_OUT_FILE, corePayload, 'utf8');
+
+const distFullFile = path.join(DATA_DIST_DIR, 'global-charts.json');
+const fullBuf = fs.readFileSync(fs.existsSync(distFullFile) ? distFullFile : DATA_FILE);
+const fullGzBytes = zlib.gzipSync(fullBuf).length;
+const coreGzBytes = zlib.gzipSync(Buffer.from(corePayload, 'utf8')).length;
+console.log(
+  `build-static: data payload global-charts.json=${(fullBuf.length / 1048576).toFixed(2)} MiB (${(fullGzBytes / 1048576).toFixed(2)} MiB gz) | ` +
+    `global-core.json=${(corePayload.length / 1048576).toFixed(2)} MiB (${(coreGzBytes / 1024).toFixed(0)} KiB gz, ${Object.keys(coreApps).length} apps)`,
+);
+
+// ---------------------------------------------------------------------------
+// Unified, deduplicated sitemap.xml
+// ---------------------------------------------------------------------------
+
+const teardownSitemapUrls =
+  teardownDocs.length > 0
+    ? [
+        { path: '/teardown/', priority: '0.6', changefreq: 'weekly', lastmod: dataDate },
+        ...teardownDocs.map((doc) => ({
+          path: `/teardown/${doc.slug}/`,
+          priority: '0.6',
+          changefreq: 'weekly',
+          lastmod: doc.date,
+        })),
+      ]
+    : [];
+
+const rawSitemapEntries = [
+  { path: '/', priority: '1.0', changefreq: 'daily', lastmod: dataDate },
+  { path: '/submit', priority: '0.7', changefreq: 'monthly', lastmod: dataDate },
+  ...marketEntries.map(([code]) => ({ path: `/market/${code}/`, priority: '0.8', changefreq: 'daily', lastmod: dataDate })),
+  ...topAppIds.map((id) => ({ path: `/app/${id}/`, priority: '0.6', changefreq: 'daily', lastmod: dataDate })),
+  ...categoryHubUrls.map((entry) => ({ ...entry, lastmod: dataDate })),
+  ...teardownSitemapUrls,
+  ...tagHubUrls,
+];
+
+const sitemapMap = new Map();
+for (const entry of rawSitemapEntries) {
+  if (!sitemapMap.has(entry.path)) sitemapMap.set(entry.path, entry);
+}
+const sitemapEntries = [...sitemapMap.values()];
+
+const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${sitemapEntries
+  .map(
+    ({ path: p, priority, changefreq, lastmod }) => `  <url>
+    <loc>${escapeXml(`${SITE_URL}${p === '/' ? '/' : p}`)}</loc>
+    <lastmod>${escapeXml(lastmod || dataDate)}</lastmod>
+    <changefreq>${changefreq}</changefreq>
+    <priority>${priority}</priority>
+  </url>`,
+  )
+  .join('\n')}
+</urlset>
+`;
+fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
 
 // ---------------------------------------------------------------------------
 // llms.txt
@@ -1283,10 +1676,10 @@ ${teardownDocs
 }
 
 console.log(
-  `build-static: wrote ${teardownPagesWritten} teardown articles + hub (${teardownDocs.length} docs) → dist/teardown/`,
+  `build-static: wrote ${teardownPagesWritten} teardown articles + hub (${teardownDocs.length} docs) + JSON payloads → dist/teardown/ & dist/data/teardowns/`,
 );
 
 console.log(
-  `build-static: wrote ${marketPagesWritten} market pages, ${appPagesWritten} app pages, ` +
-    `sitemap.xml (${sitemapEntries.length} URLs, lastmod ${dataDate}), llms.txt → dist/`,
+  `build-static: wrote ${marketPagesWritten} market pages, ${appPagesWritten} app pages, ${categoryPagesWritten} category pages, ${tagPagesWritten} tag pages, ` +
+    `sitemap.xml (${sitemapEntries.length} unique URLs, lastmod ${dataDate}), llms.txt → dist/`,
 );

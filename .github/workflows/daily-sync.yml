@@ -29,7 +29,9 @@ jobs:
           node-version: 22
 
       - name: Fetch 40-country Apple App Store daily snapshot
-        run: node scripts/fetch-global-charts.mjs
+        run: |
+          node scripts/fetch-global-charts.mjs
+          node scripts/build-tags.mjs
 
       - name: Validate snapshot JSON integrity
         run: |

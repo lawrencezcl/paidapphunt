@@ -6,7 +6,7 @@ import {
   formatCompactNumber,
 } from '../lib/analytics';
 import { CHANNEL_OPTIONS, COPY, GENRE_OPTIONS, genreLabel } from '../lib/i18n';
-import type { AppMeta, ChartChannel, GenreKey, GlobalSnapshot, Locale } from '../types';
+import type { AppMeta, ChartChannel, GenreKey, GlobalSnapshot, Locale, TagMeta, TagsPayload } from '../types';
 import { AppIcon } from './AppIcon';
 
 interface DirectoryViewProps {
@@ -16,11 +16,13 @@ interface DirectoryViewProps {
   genre: GenreKey;
   countryFilter: string;
   savedSet: ReadonlySet<string>;
+  tagsPayload?: TagsPayload | null;
   onChangeChannel: (ch: ChartChannel) => void;
   onChangeGenre: (g: GenreKey) => void;
   onChangeCountry: (cc: string) => void;
   onToggleSave: (id: string) => void;
   onSelectApp: (app: AppMeta, countryKey: string | null) => void;
+  onSelectTag?: (tagId: string) => void;
 }
 
 export function DirectoryView({
@@ -30,11 +32,13 @@ export function DirectoryView({
   genre,
   countryFilter,
   savedSet,
+  tagsPayload,
   onChangeChannel,
   onChangeGenre,
   onChangeCountry,
   onToggleSave,
   onSelectApp,
+  onSelectTag,
 }: DirectoryViewProps) {
   const t = COPY[locale];
   const [query, setQuery] = useState('');
@@ -61,6 +65,26 @@ export function DirectoryView({
       ),
     [snapshot.markets, locale],
   );
+
+  const tagMap = useMemo(() => {
+    const map = new Map<string, TagMeta>();
+    if (tagsPayload?.tags) {
+      for (const tag of tagsPayload.tags) map.set(tag.id, tag);
+    }
+    return map;
+  }, [tagsPayload]);
+
+  const getAppTags = (appId: string, limit: number): TagMeta[] => {
+    const ids = tagsPayload?.appTags?.[appId];
+    if (!ids?.length) return [];
+    const out: TagMeta[] = [];
+    for (const id of ids) {
+      const meta = tagMap.get(id);
+      if (meta) out.push(meta);
+      if (out.length >= limit) break;
+    }
+    return out;
+  };
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 space-y-5">
@@ -224,6 +248,8 @@ export function DirectoryView({
                 <tbody className="divide-y" style={{ borderColor: 'var(--border)' }}>
                   {entries.slice(0, 120).map((e) => {
                     const saved = savedSet.has(e.app.id);
+                    const hasRating = e.app.rating !== null && e.app.ratingCount > 0;
+                    const rowTags = getAppTags(e.app.id, 3);
                     const priceText =
                       e.avgPriceUsd === 0
                         ? '$0'
@@ -242,13 +268,35 @@ export function DirectoryView({
                         <td className="px-3 py-3">
                           <div className="flex items-center gap-3 min-w-0">
                             <AppIcon name={e.app.name} src={e.app.icon} size="sm" />
-                            <div className="min-w-0">
+                            <div className="min-w-0 space-y-0.5">
                               <div className="truncate font-semibold" style={{ color: 'var(--fg)' }}>
                                 {e.app.name}
                               </div>
                               <div className="truncate" style={{ color: 'var(--fg-muted)' }}>
                                 {e.app.developer} · {genreLabel(e.app.genreId, locale, e.app.genreName)}
                               </div>
+                              {rowTags.length > 0 && (
+                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                  {rowTags.map((tag) => (
+                                    <button
+                                      key={tag.id}
+                                      type="button"
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        onSelectTag?.(tag.id);
+                                      }}
+                                      className="rounded-md border px-1.5 py-0.5 text-[10px] leading-none transition-colors cursor-pointer hover:opacity-80"
+                                      style={{
+                                        borderColor: 'var(--border)',
+                                        background: 'var(--surface-muted)',
+                                        color: 'var(--fg-muted)',
+                                      }}
+                                    >
+                                      {locale === 'zh' ? tag.labelZh : tag.labelEn}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -264,14 +312,20 @@ export function DirectoryView({
                           {priceText}
                         </td>
                         <td className="px-3 py-3 text-right font-mono-num whitespace-nowrap">
-                          {e.app.rating !== null ? (
+                          {hasRating ? (
                             <span className="inline-flex items-center gap-1">
-                              <Star className="h-3 w-3 fill-current" style={{ color: e.app.rating < 4 ? 'var(--hot)' : 'var(--accent)' }} />
-                              <span>{e.app.rating.toFixed(1)}</span>
+                              <Star className="h-3 w-3 fill-current" style={{ color: e.app.rating! < 4 ? 'var(--hot)' : 'var(--accent)' }} />
+                              <span>{e.app.rating!.toFixed(1)}</span>
                               <span className="opacity-55">({formatCompactNumber(e.app.ratingCount)})</span>
                             </span>
+                          ) : e.app.hasLookup ? (
+                            <span className="font-sans text-[11px]" style={{ color: 'var(--fg-subtle)' }}>
+                              {t.ratingNoReviews}
+                            </span>
                           ) : (
-                            '—'
+                            <span className="font-sans text-[11px]" style={{ color: 'var(--fg-subtle)' }}>
+                              {t.ratingPending}
+                            </span>
                           )}
                         </td>
                         <td className="px-3 py-3 text-right font-mono-num whitespace-nowrap" style={{ color: 'var(--fg-muted)' }}>
@@ -303,14 +357,21 @@ export function DirectoryView({
             <div className="md:hidden divide-y" style={{ borderColor: 'var(--border)' }}>
               {entries.slice(0, 80).map((e) => {
                 const saved = savedSet.has(e.app.id);
+                const hasRating = e.app.rating !== null && e.app.ratingCount > 0;
+                const rowTags = getAppTags(e.app.id, 2);
+                const ratingText = hasRating
+                  ? `${e.app.rating!.toFixed(1)}★ (${formatCompactNumber(e.app.ratingCount)})`
+                  : e.app.hasLookup
+                    ? t.ratingNoReviews
+                    : t.ratingPending;
                 return (
                   <div
                     key={e.app.id}
-                    className="flex items-center gap-3 p-3.5 cursor-pointer"
+                    className="flex items-start gap-3 p-3.5 cursor-pointer"
                     onClick={() => onSelectApp(e.app, countryFilter === 'all' ? e.countries[0] ?? null : countryFilter)}
                   >
                     <AppIcon name={e.app.name} src={e.app.icon} size="md" />
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-xs font-semibold" style={{ color: 'var(--fg)' }}>
                           #{e.bestRank} {e.app.name}
@@ -319,9 +380,12 @@ export function DirectoryView({
                           {e.avgPriceUsd > 0 ? `$${e.avgPriceUsd.toFixed(2)}` : '$0'}
                         </span>
                       </div>
-                      <div className="mt-0.5 flex items-center justify-between gap-2 text-xs" style={{ color: 'var(--fg-muted)' }}>
+                      <div className="flex items-center justify-between gap-2 text-xs" style={{ color: 'var(--fg-muted)' }}>
                         <span className="truncate">
-                          {e.countryCount} {t.countriesLabel} · {e.app.rating ? `${e.app.rating}★` : '—'}
+                          {e.countryCount} {t.countriesLabel} ·{' '}
+                          <span style={{ color: hasRating ? 'var(--fg-muted)' : 'var(--fg-subtle)' }}>
+                            {ratingText}
+                          </span>
                         </span>
                         <button
                           type="button"
@@ -330,12 +394,34 @@ export function DirectoryView({
                             onToggleSave(e.app.id);
                           }}
                           aria-label={saved ? t.savedApp : t.saveApp}
-                          className="p-1 cursor-pointer"
+                          className="p-1 cursor-pointer shrink-0"
                           style={{ color: saved ? 'var(--accent)' : 'var(--fg-muted)' }}
                         >
                           <Bookmark className={`h-3.5 w-3.5 ${saved ? 'fill-current' : ''}`} />
                         </button>
                       </div>
+                      {rowTags.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {rowTags.map((tag) => (
+                            <button
+                              key={tag.id}
+                              type="button"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                onSelectTag?.(tag.id);
+                              }}
+                              className="rounded-md border px-1.5 py-0.5 text-[10px] leading-none cursor-pointer"
+                              style={{
+                                borderColor: 'var(--border)',
+                                background: 'var(--surface-muted)',
+                                color: 'var(--fg-muted)',
+                              }}
+                            >
+                              {locale === 'zh' ? tag.labelZh : tag.labelEn}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

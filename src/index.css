@@ -131,3 +131,133 @@ dialog.cmd-dialog::backdrop {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Teardown long-form reader typography (dark/light compatible via theme tokens) */
+.teardown-prose {
+  color: var(--fg);
+  font-size: 0.96875rem;
+  line-height: 1.78;
+  word-break: break-word;
+}
+.teardown-prose > :first-child {
+  margin-top: 0;
+}
+.teardown-prose p {
+  margin: 1.15em 0;
+  color: color-mix(in srgb, var(--fg) 88%, var(--fg-muted));
+}
+.teardown-prose h2 {
+  margin: 2.1em 0 0.7em;
+  font-size: 1.32rem;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--border);
+}
+.teardown-prose h3 {
+  margin: 1.7em 0 0.55em;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--fg);
+}
+.teardown-prose h4,
+.teardown-prose h5,
+.teardown-prose h6 {
+  margin: 1.4em 0 0.45em;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--fg);
+}
+.teardown-prose ul,
+.teardown-prose ol {
+  margin: 1.1em 0;
+  padding-left: 1.6em;
+  color: color-mix(in srgb, var(--fg) 88%, var(--fg-muted));
+}
+.teardown-prose ul {
+  list-style-type: disc;
+}
+.teardown-prose ol {
+  list-style-type: decimal;
+}
+.teardown-prose li {
+  margin: 0.45em 0;
+}
+.teardown-prose strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+.teardown-prose a {
+  color: var(--cool);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.teardown-prose a:hover {
+  opacity: 0.85;
+}
+.teardown-prose blockquote {
+  margin: 1.4em 0;
+  padding: 0.75em 1.1em;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-muted);
+  border-radius: 0 0.75rem 0.75rem 0;
+  color: var(--fg-muted);
+}
+.teardown-prose blockquote p {
+  margin: 0.35em 0;
+  color: inherit;
+}
+.teardown-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  padding: 0.12em 0.4em;
+  border-radius: 0.375rem;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  color: var(--fg);
+}
+.teardown-prose pre {
+  margin: 1.4em 0;
+  padding: 0.95em 1.1em;
+  overflow-x: auto;
+  border-radius: 0.75rem;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  line-height: 1.6;
+}
+.teardown-prose pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 0.85em;
+}
+.teardown-prose table {
+  width: 100%;
+  margin: 1.4em 0;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+  display: block;
+  overflow-x: auto;
+}
+.teardown-prose th,
+.teardown-prose td {
+  padding: 0.55em 0.75em;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.teardown-prose th {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+  border-bottom-color: var(--border-strong);
+  white-space: nowrap;
+}
+.teardown-prose hr {
+  margin: 2.2em 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}

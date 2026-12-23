@@ -1,9 +1,9 @@
-import { Bookmark, ExternalLink, Rocket, Star, X } from 'lucide-react';
+import { Bookmark, ExternalLink, Newspaper, Rocket, Star, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatCompactNumber, getAppAppearances } from '../lib/analytics';
 import { COPY, genreLabel } from '../lib/i18n';
 import { submitEnabled } from '../lib/monetize';
-import type { AppMeta, GlobalSnapshot, Locale } from '../types';
+import type { AppMeta, GlobalSnapshot, Locale, TagMeta, TagsPayload } from '../types';
 import { AppIcon } from './AppIcon';
 
 interface AppDetailDialogProps {
@@ -12,8 +12,12 @@ interface AppDetailDialogProps {
   snapshot: GlobalSnapshot;
   locale: Locale;
   isSaved: boolean;
+  tagsPayload?: TagsPayload | null;
+  teardownSlug?: string | null;
   onToggleSave: (id: string) => void;
   onFlyToCountry: (countryKey: string) => void;
+  onSelectTag?: (tagId: string) => void;
+  onOpenTeardown?: (slug: string) => void;
   onOpenSubmit?: () => void;
   onClose: () => void;
 }
@@ -55,8 +59,12 @@ export function AppDetailDialog({
   snapshot,
   locale,
   isSaved,
+  tagsPayload,
+  teardownSlug,
   onToggleSave,
   onFlyToCountry,
+  onSelectTag,
+  onOpenTeardown,
   onOpenSubmit,
   onClose,
 }: AppDetailDialogProps) {
@@ -130,6 +138,16 @@ export function AppDetailDialog({
   const shots = extra?.s?.length ? extra.s : app?.screenshots ?? [];
   const description = extra?.desc || app?.description || '';
 
+  const appTagMetas = useMemo<TagMeta[]>(() => {
+    if (!app || !tagsPayload) return [];
+    const ids = tagsPayload.appTags?.[app.id];
+    if (!ids?.length) return [];
+    const byId = new Map(tagsPayload.tags.map((tag) => [tag.id, tag]));
+    return ids.map((id) => byId.get(id)).filter((m): m is TagMeta => Boolean(m));
+  }, [app, tagsPayload]);
+
+  const hasRating = app ? app.rating !== null && app.ratingCount > 0 : false;
+
   return (
     <dialog
       ref={dialogRef}
@@ -184,24 +202,42 @@ export function AppDetailDialog({
             </div>
             <div className="rounded-xl p-3" style={{ background: 'var(--surface-muted)' }}>
               <div style={{ color: 'var(--fg-muted)' }}>{t.detailRating}</div>
-              <div className="mt-1 flex items-center gap-1 font-mono-num text-base font-bold">
-                {app.rating !== null ? (
+              <div className="mt-1 flex items-center gap-1 font-mono-num text-base font-bold min-h-[24px]">
+                {hasRating ? (
                   <>
                     <Star className="h-4 w-4 fill-current" style={{ color: 'var(--accent)' }} />
-                    {app.rating.toFixed(1)}
+                    {app.rating!.toFixed(1)}
                   </>
+                ) : app.hasLookup ? (
+                  <span className="font-sans text-xs font-medium" style={{ color: 'var(--fg-subtle)' }}>
+                    {t.ratingNoReviews}
+                  </span>
                 ) : (
-                  '—'
+                  <span className="font-sans text-xs font-medium" style={{ color: 'var(--fg-subtle)' }}>
+                    {t.ratingPending}
+                  </span>
                 )}
               </div>
             </div>
             <div className="rounded-xl p-3" style={{ background: 'var(--surface-muted)' }}>
               <div style={{ color: 'var(--fg-muted)' }}>{t.detailReviews}</div>
-              <div className="mt-1 font-mono-num text-base font-bold">
-                {formatCompactNumber(app.ratingCount)}
-                {app.ratingDelta !== null && app.ratingDelta > 0 && (
-                  <span className="ml-1 text-xs font-semibold" style={{ color: 'var(--good)' }}>
-                    +{app.ratingDelta}
+              <div className="mt-1 font-mono-num text-base font-bold min-h-[24px] flex items-center">
+                {hasRating ? (
+                  <>
+                    {formatCompactNumber(app.ratingCount)}
+                    {app.ratingDelta !== null && app.ratingDelta > 0 && (
+                      <span className="ml-1 text-xs font-semibold" style={{ color: 'var(--good)' }}>
+                        +{app.ratingDelta}
+                      </span>
+                    )}
+                  </>
+                ) : app.hasLookup ? (
+                  <span className="font-mono-num text-xs font-medium" style={{ color: 'var(--fg-subtle)' }}>
+                    0
+                  </span>
+                ) : (
+                  <span className="font-sans text-xs font-medium" style={{ color: 'var(--fg-subtle)' }}>
+                    {t.ratingPending}
                   </span>
                 )}
               </div>
@@ -231,6 +267,58 @@ export function AppDetailDialog({
               </span>
             )}
           </div>
+
+          {/* Clickable Tag Chips */}
+          {appTagMetas.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold" style={{ color: 'var(--fg)' }}>
+                {t.tagsLabel}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {appTagMetas.map((tag) => (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectTag?.(tag.id);
+                      dialogRef.current?.close();
+                    }}
+                    className="inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer hover:opacity-80"
+                    style={{
+                      borderColor: 'var(--border)',
+                      background: 'var(--surface-muted)',
+                      color: 'var(--fg)',
+                    }}
+                  >
+                    {locale === 'zh' ? tag.labelZh : tag.labelEn}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Deep Teardown Callout (when article exists for this app) */}
+          {teardownSlug && onOpenTeardown && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenTeardown(teardownSlug);
+                dialogRef.current?.close();
+              }}
+              className="flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-xs font-semibold transition-opacity cursor-pointer hover:opacity-85"
+              style={{
+                borderColor: 'color-mix(in srgb, var(--cool) 38%, transparent)',
+                background: 'color-mix(in srgb, var(--cool) 10%, transparent)',
+                color: 'var(--cool)',
+              }}
+            >
+              <span className="inline-flex items-center gap-2">
+                <Newspaper className="h-4 w-4 shrink-0" />
+                {t.teardownOpenArticle}
+              </span>
+              <span aria-hidden="true">→</span>
+            </button>
+          )}
 
           {/* Official Screenshots */}
           {shots.length > 0 && (

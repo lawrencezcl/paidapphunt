@@ -1,0 +1,729 @@
+import { BookOpen, Globe, Search, SlidersHorizontal, Star, Tag, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { formatCompactNumber } from '../lib/analytics';
+import { genreLabel } from '../lib/i18n';
+import {
+  loadSearchData,
+  searchCatalog,
+  type AppHit,
+  type PriceBand,
+  type RatingFilter,
+  type SearchData,
+  type SearchSort,
+} from '../lib/searchEngine';
+import type { AppMeta, GlobalSnapshot, Locale, TagMeta } from '../types';
+import { AppIcon } from './AppIcon';
+
+export interface SearchViewProps {
+  snapshot: GlobalSnapshot;
+  locale: Locale;
+  initialQuery?: string;
+  initialTag?: string;
+  onSelectApp: (app: AppMeta, countryKey: string | null) => void;
+  onPickCountry: (countryKey: string) => void;
+  onOpenTeardown: (slug: string) => void;
+  onGoGlobe: () => void;
+}
+
+const PAGE_SIZE = 30;
+const COLLAPSED_PER_GROUP = 6;
+const GROUP_ORDER: Array<TagMeta['group']> = ['genre', 'price', 'reach', 'quality', 'feature'];
+
+const GROUP_LABELS: Record<TagMeta['group'], { zh: string; en: string }> = {
+  genre: { zh: '分类', en: 'Category' },
+  price: { zh: '价格带', en: 'Price Band' },
+  reach: { zh: '跨国足迹', en: 'Reach' },
+  quality: { zh: '口碑机会', en: 'Opportunity' },
+  feature: { zh: '功能', en: 'Features' },
+};
+
+const TEXT = {
+  zh: {
+    title: '全站搜索与标签筛选',
+    subtitle: '跨应用、国家市场、标签与深度拆解文章即时检索。',
+    placeholder: '搜索应用名、开发者、ID、标签（如 代理 / 笔记 / Things）…',
+    clear: '清空',
+    resetFilters: '重置筛选',
+    goGlobe: '返回地球仪',
+    teardownsTitle: '深度拆解文章',
+    countriesTitle: '国家 / 地区',
+    appsTitle: '应用结果',
+    appsUnit: '款',
+    articlesUnit: '篇',
+    marketsUnit: '国',
+    priceAll: '全部价格',
+    priceFree: '免费 ($0)',
+    priceUnder3: '$0.01 – $2.99',
+    price3to10: '$3 – $9.99',
+    price10to25: '$10 – $24.99',
+    price25plus: '$25+',
+    ratingAll: '全部评分',
+    ratingHigh: '高分 ≥4.5★',
+    ratingGap: '机会 ≤3.8★',
+    ratingUnrated: '暂无评分',
+    sortRelevance: '按相关度',
+    sortReach: '按跨国覆盖',
+    sortRating: '按评分高低',
+    sortPriceDesc: '价格从高到低',
+    sortPriceAsc: '价格从低到高',
+    unrated: '暂无评分',
+    pending: '待抓取',
+    free: '免费',
+    moreTags: '展开更多标签',
+    lessTags: '收起标签',
+    loadMore: '加载更多',
+    remainingPrefix: '剩余',
+    empty: '未找到匹配的应用、国家或拆解文章，请放宽关键词或移除部分标签筛选。',
+    teardownBadge: '拆解',
+    colApp: '应用与标签',
+    colPrice: '当地 / 美国定价',
+    colReach: '覆盖',
+    colRating: '评分',
+    tagsHeading: '按标签筛选（多选取交集）',
+    wordsUnit: '字',
+    bestRankPrefix: '最高 #',
+  },
+  en: {
+    title: 'Search & Tag Explorer',
+    subtitle: 'Search across apps, markets, structured tags, and deep-dive teardowns.',
+    placeholder: 'Search apps, developers, IDs, or tags (e.g. proxy, notes, Things)…',
+    clear: 'Clear',
+    resetFilters: 'Reset filters',
+    goGlobe: 'Back to globe',
+    teardownsTitle: 'Teardown Articles',
+    countriesTitle: 'Markets',
+    appsTitle: 'App Results',
+    appsUnit: 'apps',
+    articlesUnit: 'articles',
+    marketsUnit: 'markets',
+    priceAll: 'All prices',
+    priceFree: 'Free ($0)',
+    priceUnder3: '$0.01 – $2.99',
+    price3to10: '$3 – $9.99',
+    price10to25: '$10 – $24.99',
+    price25plus: '$25+',
+    ratingAll: 'All ratings',
+    ratingHigh: 'High ≥4.5★',
+    ratingGap: 'Gap ≤3.8★',
+    ratingUnrated: 'Unrated',
+    sortRelevance: 'Sort: Relevance',
+    sortReach: 'Sort: Country reach',
+    sortRating: 'Sort: Highest rating',
+    sortPriceDesc: 'Price: High to low',
+    sortPriceAsc: 'Price: Low to high',
+    unrated: 'Unrated',
+    pending: 'Pending',
+    free: 'Free',
+    moreTags: 'More tags',
+    lessTags: 'Show fewer tags',
+    loadMore: 'Load more',
+    remainingPrefix: 'left:',
+    empty: 'No matching apps, markets, or teardowns. Try broadening your query or removing a tag filter.',
+    teardownBadge: 'Teardown',
+    colApp: 'App & Tags',
+    colPrice: 'Local / US Price',
+    colReach: 'Reach',
+    colRating: 'Rating',
+    tagsHeading: 'Filter by tags (AND logic)',
+    wordsUnit: 'w',
+    bestRankPrefix: 'Best #',
+  },
+} as const;
+
+export function SearchView({
+  snapshot,
+  locale,
+  initialQuery = '',
+  initialTag,
+  onSelectApp,
+  onPickCountry,
+  onOpenTeardown,
+  onGoGlobe,
+}: SearchViewProps) {
+  const t = TEXT[locale];
+  const [searchData, setSearchData] = useState<SearchData | null>(null);
+  const [query, setQuery] = useState(initialQuery);
+  const [activeTags, setActiveTags] = useState<string[]>(() => (initialTag ? [initialTag] : []));
+  const [priceBand, setPriceBand] = useState<PriceBand>('all');
+  const [ratingFilter, setRatingFilter] = useState<RatingFilter>('all');
+  const [sort, setSort] = useState<SearchSort>('relevance');
+  const [showAllTags, setShowAllTags] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  useEffect(() => {
+    let active = true;
+    loadSearchData().then((loaded) => {
+      if (active) setSearchData(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setQuery(initialQuery);
+    setVisibleCount(PAGE_SIZE);
+  }, [initialQuery]);
+
+  useEffect(() => {
+    setActiveTags(initialTag ? [initialTag] : []);
+    setVisibleCount(PAGE_SIZE);
+  }, [initialTag]);
+
+  const tagById = useMemo(() => {
+    const map = new Map<string, TagMeta>();
+    for (const tag of searchData?.tags?.tags ?? []) map.set(tag.id, tag);
+    return map;
+  }, [searchData]);
+
+  const groupedTags = useMemo(() => {
+    const tags = searchData?.tags?.tags ?? [];
+    const buckets = new Map<TagMeta['group'], TagMeta[]>();
+    for (const g of GROUP_ORDER) buckets.set(g, []);
+    for (const tag of tags) {
+      const list = buckets.get(tag.group) ?? buckets.get('feature')!;
+      list.push(tag);
+    }
+    let hiddenCount = 0;
+    const rows = GROUP_ORDER.map((group) => {
+      const sorted = (buckets.get(group) ?? []).sort((a, b) => b.count - a.count);
+      if (sorted.length > COLLAPSED_PER_GROUP) hiddenCount += sorted.length - COLLAPSED_PER_GROUP;
+      return { group, tags: sorted };
+    }).filter((row) => row.tags.length > 0);
+    return { rows, hiddenCount };
+  }, [searchData]);
+
+  const results = useMemo(
+    () =>
+      searchCatalog(snapshot, searchData, {
+        query,
+        locale,
+        activeTags,
+        priceBand,
+        ratingFilter,
+        sort,
+        countryLimit: 12,
+        teardownLimit: 8,
+        tagLimit: 16,
+      }),
+    [snapshot, searchData, query, locale, activeTags, priceBand, ratingFilter, sort],
+  );
+
+  const hasQuery = query.trim().length > 0;
+  const hasFilters = activeTags.length > 0 || priceBand !== 'all' || ratingFilter !== 'all';
+  const showTeardowns = results.teardowns.length > 0 && (hasQuery || !hasFilters);
+  const showCountries = hasQuery && results.countries.length > 0;
+  const visibleApps = results.apps.slice(0, visibleCount);
+  const remainingApps = Math.max(0, results.totalAppsMatched - visibleApps.length);
+
+  const toggleTag = (tagId: string) => {
+    setActiveTags((prev) =>
+      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId],
+    );
+    setVisibleCount(PAGE_SIZE);
+  };
+
+  const resetAll = () => {
+    setQuery('');
+    setActiveTags([]);
+    setPriceBand('all');
+    setRatingFilter('all');
+    setSort('relevance');
+    setVisibleCount(PAGE_SIZE);
+  };
+
+  const renderRating = (hit: AppHit) => {
+    if (hit.ratingStatus === 'rated' && hit.app.rating !== null) {
+      return (
+        <span className="inline-flex items-center gap-1 font-mono-num">
+          <Star
+            className="h-3 w-3 fill-current"
+            style={{ color: hit.app.rating <= 3.8 ? 'var(--hot)' : 'var(--accent)' }}
+          />
+          <span>{hit.app.rating.toFixed(1)}</span>
+          <span className="opacity-55">({formatCompactNumber(hit.app.ratingCount)})</span>
+        </span>
+      );
+    }
+    if (hit.ratingStatus === 'unrated') {
+      return (
+        <span
+          className="inline-block rounded-md px-1.5 py-0.5 text-[11px]"
+          style={{ background: 'var(--surface-muted)', color: 'var(--fg-muted)' }}
+        >
+          {t.unrated}
+        </span>
+      );
+    }
+    return (
+      <span
+        className="inline-block rounded-md border border-dashed px-1.5 py-0.5 text-[11px]"
+        style={{ borderColor: 'var(--border-strong)', color: 'var(--fg-muted)' }}
+      >
+        {t.pending}
+      </span>
+    );
+  };
+
+  const renderPrice = (hit: AppHit) => {
+    if (hit.usPrice === 0 && (!hit.localPriceLabel || hit.localPriceLabel === 'Free' || hit.localPriceLabel === '$0.00')) {
+      return <span style={{ color: 'var(--good)' }}>{t.free}</span>;
+    }
+    const usLabel = hit.usPrice > 0 ? `$${hit.usPrice.toFixed(2)}` : t.free;
+    const showLocal = hit.localPriceLabel && hit.localPriceLabel !== usLabel && hit.localPriceLabel !== hit.app.usFormattedPrice;
+    return (
+      <div className="flex flex-col items-end leading-tight font-mono-num">
+        <span className="font-semibold" style={{ color: 'var(--fg)' }}>
+          {showLocal ? hit.localPriceLabel : usLabel}
+        </span>
+        {showLocal && (
+          <span className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+            US {usLabel}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 space-y-5">
+      {/* Header */}
+      <div
+        className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b pb-5"
+        style={{ borderColor: 'var(--border)' }}
+      >
+        <div className="space-y-1">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
+            {t.title}
+          </h1>
+          <p className="text-xs sm:text-sm" style={{ color: 'var(--fg-muted)' }}>
+            {t.subtitle}
+          </p>
+        </div>
+        <div className="flex items-center gap-3 text-xs">
+          <span className="font-mono-num" style={{ color: 'var(--fg-muted)' }}>
+            {results.totalAppsMatched} {t.appsUnit}
+            {showTeardowns ? ` · ${results.teardowns.length} ${t.articlesUnit}` : ''}
+            {showCountries ? ` · ${results.countries.length} ${t.marketsUnit}` : ''}
+          </span>
+          <button
+            type="button"
+            onClick={onGoGlobe}
+            className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-medium cursor-pointer hover:opacity-85"
+            style={{ borderColor: 'var(--border)', background: 'var(--surface)', color: 'var(--fg)' }}
+          >
+            <Globe className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+            {t.goGlobe}
+          </button>
+        </div>
+      </div>
+
+      {/* Main Search Input */}
+      <div
+        className="flex items-center gap-3 rounded-2xl border px-4 py-3 shadow-sm"
+        style={{ borderColor: 'var(--border-strong)', background: 'var(--surface-solid)' }}
+      >
+        <Search className="h-5 w-5 shrink-0" style={{ color: 'var(--accent)' }} />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setVisibleCount(PAGE_SIZE);
+          }}
+          placeholder={t.placeholder}
+          aria-label={t.title}
+          className="w-full bg-transparent text-sm sm:text-base outline-none"
+          style={{ color: 'var(--fg)' }}
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setVisibleCount(PAGE_SIZE);
+            }}
+            aria-label={t.clear}
+            className="rounded-lg p-1 cursor-pointer hover:opacity-80"
+            style={{ color: 'var(--fg-muted)', background: 'var(--surface-muted)' }}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Multi-facet Selectors */}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1 text-xs font-medium pr-1" style={{ color: 'var(--fg-muted)' }}>
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+        </span>
+        <select
+          value={priceBand}
+          onChange={(e) => {
+            setPriceBand(e.target.value as PriceBand);
+            setVisibleCount(PAGE_SIZE);
+          }}
+          className="rounded-xl border px-3 py-2 text-xs font-medium outline-none"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)', color: 'var(--fg)' }}
+        >
+          <option value="all">{t.priceAll}</option>
+          <option value="free">{t.priceFree}</option>
+          <option value="under3">{t.priceUnder3}</option>
+          <option value="3to10">{t.price3to10}</option>
+          <option value="10to25">{t.price10to25}</option>
+          <option value="25plus">{t.price25plus}</option>
+        </select>
+
+        <select
+          value={ratingFilter}
+          onChange={(e) => {
+            setRatingFilter(e.target.value as RatingFilter);
+            setVisibleCount(PAGE_SIZE);
+          }}
+          className="rounded-xl border px-3 py-2 text-xs font-medium outline-none"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)', color: 'var(--fg)' }}
+        >
+          <option value="all">{t.ratingAll}</option>
+          <option value="high">{t.ratingHigh}</option>
+          <option value="gap">{t.ratingGap}</option>
+          <option value="unrated">{t.ratingUnrated}</option>
+        </select>
+
+        <select
+          value={sort}
+          onChange={(e) => {
+            setSort(e.target.value as SearchSort);
+            setVisibleCount(PAGE_SIZE);
+          }}
+          className="rounded-xl border px-3 py-2 text-xs font-medium outline-none"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)', color: 'var(--fg)' }}
+        >
+          <option value="relevance">{t.sortRelevance}</option>
+          <option value="reach">{t.sortReach}</option>
+          <option value="rating">{t.sortRating}</option>
+          <option value="priceDesc">{t.sortPriceDesc}</option>
+          <option value="priceAsc">{t.sortPriceAsc}</option>
+        </select>
+
+        {(hasQuery || hasFilters) && (
+          <button
+            type="button"
+            onClick={resetAll}
+            className="ml-auto inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-medium cursor-pointer hover:opacity-80"
+            style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)', color: 'var(--fg)' }}
+          >
+            <X className="h-3.5 w-3.5" />
+            {t.resetFilters}
+          </button>
+        )}
+      </div>
+
+      {/* Filterable Tag Chip Groups */}
+      {groupedTags.rows.length > 0 && (
+        <div
+          className="rounded-2xl border p-4 space-y-3"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--fg-muted)' }}>
+              <Tag className="h-3.5 w-3.5" />
+              {t.tagsHeading}
+            </span>
+            {groupedTags.hiddenCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowAllTags((v) => !v)}
+                className="text-xs font-medium cursor-pointer hover:underline"
+                style={{ color: 'var(--accent)' }}
+              >
+                {showAllTags ? t.lessTags : `${t.moreTags} (+${groupedTags.hiddenCount})`}
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-2.5">
+            {groupedTags.rows.map(({ group, tags }) => {
+              const visibleTags = showAllTags
+                ? tags
+                : tags.filter((tag, idx) => idx < COLLAPSED_PER_GROUP || activeTags.includes(tag.id));
+              return (
+                <div key={group} className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-3">
+                  <div
+                    className="w-20 shrink-0 pt-1 text-[11px] font-semibold"
+                    style={{ color: 'var(--fg-muted)' }}
+                  >
+                    {GROUP_LABELS[group][locale]}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {visibleTags.map((tag) => {
+                      const active = activeTags.includes(tag.id);
+                      return (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          onClick={() => toggleTag(tag.id)}
+                          aria-pressed={active}
+                          className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors"
+                          style={{
+                            borderColor: active ? 'var(--accent)' : 'var(--border)',
+                            background: active ? 'var(--accent)' : 'var(--surface-solid)',
+                            color: active ? 'var(--accent-fg)' : 'var(--fg)',
+                          }}
+                        >
+                          <span>{locale === 'zh' ? tag.labelZh : tag.labelEn}</span>
+                          <span className="font-mono-num text-[10px] opacity-70">{tag.count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Matched Teardown Articles */}
+      {showTeardowns && (
+        <section className="space-y-2.5">
+          <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--fg-muted)' }}>
+            <BookOpen className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+            <span>{t.teardownsTitle}</span>
+            <span className="font-mono-num">({results.teardowns.length})</span>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+            {results.teardowns.map(({ item }) => (
+              <button
+                key={item.slug}
+                type="button"
+                onClick={() => onOpenTeardown(item.slug)}
+                className="flex flex-col gap-1.5 rounded-2xl border p-4 text-left cursor-pointer transition-colors hover:opacity-90"
+                style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                  <span className="font-medium" style={{ color: 'var(--accent)' }}>
+                    {item.appName}
+                  </span>
+                  <span className="font-mono-num">
+                    {item.date} · {item.wordCount} {t.wordsUnit}
+                  </span>
+                </div>
+                <div className="text-sm font-semibold leading-snug" style={{ color: 'var(--fg)' }}>
+                  {item.title}
+                </div>
+                <p className="line-clamp-2 text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                  {item.summary}
+                </p>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Matched Countries */}
+      {showCountries && (
+        <section className="space-y-2.5">
+          <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--fg-muted)' }}>
+            <Globe className="h-3.5 w-3.5" style={{ color: 'var(--cool)' }} />
+            <span>{t.countriesTitle}</span>
+            <span className="font-mono-num">({results.countries.length})</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {results.countries.map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => onPickCountry(m.key)}
+                className="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium cursor-pointer transition-colors hover:opacity-85"
+                style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)', color: 'var(--fg)' }}
+              >
+                <span className="font-mono-num font-bold" style={{ color: 'var(--accent)' }}>
+                  {m.code}
+                </span>
+                <span>{locale === 'zh' ? m.zh : m.en}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Matched Apps */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between text-xs font-semibold" style={{ color: 'var(--fg-muted)' }}>
+          <span>
+            {t.appsTitle} ({results.totalAppsMatched})
+          </span>
+        </div>
+
+        <div
+          className="overflow-hidden rounded-2xl border"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
+        >
+          {visibleApps.length === 0 ? (
+            <div className="px-6 py-14 text-center text-sm" style={{ color: 'var(--fg-muted)' }}>
+              {t.empty}
+            </div>
+          ) : (
+            <>
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b" style={{ borderColor: 'var(--border)', color: 'var(--fg-muted)' }}>
+                      <th className="py-3 pl-5 pr-3 font-medium">{t.colApp}</th>
+                      <th className="px-3 py-3 font-medium text-right">{t.colReach}</th>
+                      <th className="px-3 py-3 font-medium text-right">{t.colPrice}</th>
+                      <th className="py-3 pl-3 pr-5 font-medium text-right">{t.colRating}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y" style={{ borderColor: 'var(--border)' }}>
+                    {visibleApps.map((hit) => (
+                      <tr
+                        key={hit.app.id}
+                        className="cursor-pointer transition-colors hover:bg-[var(--surface-muted)]"
+                        onClick={() => onSelectApp(hit.app, hit.countryKey)}
+                      >
+                        <td className="py-3 pl-5 pr-3">
+                          <div className="flex items-start gap-3 min-w-0">
+                            <AppIcon name={hit.app.name} src={hit.app.icon} size="sm" />
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold" style={{ color: 'var(--fg)' }}>
+                                  {hit.app.name}
+                                </span>
+                                {hit.matchedTeardownSlug && (
+                                  <button
+                                    type="button"
+                                    onClick={(ev) => {
+                                      ev.stopPropagation();
+                                      onOpenTeardown(hit.matchedTeardownSlug!);
+                                    }}
+                                    className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold cursor-pointer"
+                                    style={{
+                                      background: 'color-mix(in srgb, var(--accent) 16%, transparent)',
+                                      color: 'var(--accent)',
+                                    }}
+                                  >
+                                    {t.teardownBadge}
+                                  </button>
+                                )}
+                              </div>
+                              <div className="truncate" style={{ color: 'var(--fg-muted)' }}>
+                                {hit.app.developer} · {genreLabel(hit.app.genreId, locale, hit.app.genreName)}
+                              </div>
+                              {hit.tags.length > 0 && (
+                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                  {hit.tags.slice(0, 3).map((tid) => {
+                                    const meta = tagById.get(tid);
+                                    const label = meta ? (locale === 'zh' ? meta.labelZh : meta.labelEn) : tid;
+                                    const active = activeTags.includes(tid);
+                                    return (
+                                      <button
+                                        key={tid}
+                                        type="button"
+                                        onClick={(ev) => {
+                                          ev.stopPropagation();
+                                          toggleTag(tid);
+                                        }}
+                                        className="rounded-full px-2 py-0.5 text-[10px] font-medium cursor-pointer"
+                                        style={{
+                                          background: active ? 'var(--accent)' : 'var(--surface-muted)',
+                                          color: active ? 'var(--accent-fg)' : 'var(--fg-muted)',
+                                        }}
+                                      >
+                                        {label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono-num whitespace-nowrap">
+                          <div className="font-semibold" style={{ color: 'var(--fg)' }}>
+                            {hit.countryCount} {t.marketsUnit}
+                          </div>
+                          {hit.bestRank < 999 && (
+                            <div className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                              {t.bestRankPrefix}{hit.bestRank}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-3 text-right whitespace-nowrap">{renderPrice(hit)}</td>
+                        <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">{renderRating(hit)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Cards */}
+              <div className="md:hidden divide-y" style={{ borderColor: 'var(--border)' }}>
+                {visibleApps.map((hit) => (
+                  <div
+                    key={hit.app.id}
+                    className="flex items-start gap-3 p-3.5 cursor-pointer"
+                    onClick={() => onSelectApp(hit.app, hit.countryKey)}
+                  >
+                    <AppIcon name={hit.app.name} src={hit.app.icon} size="md" />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="truncate text-xs font-semibold" style={{ color: 'var(--fg)' }}>
+                          {hit.app.name}
+                        </span>
+                        <div className="shrink-0 text-xs">{renderPrice(hit)}</div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                        <span className="truncate">
+                          {hit.countryCount} {t.marketsUnit}
+                          {hit.bestRank < 999 ? ` · #${hit.bestRank}` : ''}
+                        </span>
+                        <div>{renderRating(hit)}</div>
+                      </div>
+                      {hit.tags.length > 0 && (
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {hit.tags.slice(0, 3).map((tid) => {
+                            const meta = tagById.get(tid);
+                            const label = meta ? (locale === 'zh' ? meta.labelZh : meta.labelEn) : tid;
+                            return (
+                              <button
+                                key={tid}
+                                type="button"
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  toggleTag(tid);
+                                }}
+                                className="rounded-full px-2 py-0.5 text-[10px] font-medium cursor-pointer"
+                                style={{ background: 'var(--surface-muted)', color: 'var(--fg-muted)' }}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+
+        {remainingApps > 0 && (
+          <div className="flex justify-center pt-2">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+              className="rounded-xl border px-5 py-2.5 text-xs font-semibold cursor-pointer transition-colors hover:opacity-85"
+              style={{ borderColor: 'var(--border-strong)', background: 'var(--surface-solid)', color: 'var(--fg)' }}
+            >
+              {t.loadMore} ({t.remainingPrefix} {remainingApps})
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

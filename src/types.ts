@@ -13,7 +13,7 @@ export type GenreKey =
   | '6017'; // Education
 
 export type HeatLens = 'price' | 'reach' | 'rating' | 'arcs';
-export type ActiveTab = 'globe' | 'directory' | 'saved' | 'submit';
+export type ActiveTab = 'globe' | 'directory' | 'saved' | 'teardowns' | 'search' | 'submit';
 
 export interface ChartRow {
   /** 1-based rank */
@@ -127,4 +127,38 @@ export interface SyncHistoryEntry {
   hasBaseline: boolean;
   avgPaidUsd: number;
   topRisers: SyncRiser[];
+}
+
+export interface TeardownIndexItem {
+  slug: string;
+  title: string;
+  appId: string;
+  appName: string;
+  developer: string;
+  genreId: string;
+  genreLabel: string;
+  date: string;
+  summary: string;
+  wordCount: number;
+}
+
+export interface TeardownArticle extends TeardownIndexItem {
+  html: string;
+}
+
+export interface TagMeta {
+  id: string;
+  labelZh: string;
+  labelEn: string;
+  group: 'genre' | 'price' | 'reach' | 'quality' | 'feature';
+  count: number;
+  indexable: boolean;
+}
+
+export interface TagsPayload {
+  generatedAt: string;
+  totalApps: number;
+  tags: TagMeta[];
+  appTags: Record<string, string[]>;
+  inverted: Record<string, string[]>;
 }
