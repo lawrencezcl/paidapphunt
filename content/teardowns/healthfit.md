@@ -310,4 +310,4 @@ HealthFit 的案例可以压缩成一句话：**在 Apple、Strava、Garmin 三�
 
 ---
 
-*本文为 PaidAppHunt（paidapphunt.icu）付费 App 深度拆解系列。数据来源：Apple App Store 公开页面（美区/中国区 2026-12 快照）、HealthFit 官方隐私政策与版本记录、Apple HealthKit 官方文档、Garmin FIT SDK 文档、Reddit/耐力运动社区公开讨论、第三方监测服务（Pivlu / SocialPeta / Sensor Tower / AppGoblin / AppGazers 等，估算口径仅供量级参考）。收入与下载量为第三方模型推算，非开发者披露。*
+*本文为 PaidAppHunt（paidapphunt.com）付费 App 深度拆解系列。数据来源：Apple App Store 公开页面（美区/中国区 2026-12 快照）、HealthFit 官方隐私政策与版本记录、Apple HealthKit 官方文档、Garmin FIT SDK 文档、Reddit/耐力运动社区公开讨论、第三方监测服务（Pivlu / SocialPeta / Sensor Tower / AppGoblin / AppGazers 等，估算口径仅供量级参考）。收入与下载量为第三方模型推算，非开发者披露。*

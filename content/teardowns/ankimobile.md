@@ -310,4 +310,4 @@ AnkiMobile 的案例可以压缩成一句话：**$24.99 卖的不是 App，是�
 
 ---
 
-*本文为 PaidAppHunt（paidapphunt.icu）付费 App 深度拆解系列。数据来源：Apple App Store 公开榜单（2026-12 快照）、Anki 官方 FAQ 与论坛、ankitects/anki 源码与开发文档、第三方监测服务（AppInsider / Sensor Tower / Storelift / Tryatlaso 等，估算口径仅供量级参考）。收入与下载量为第三方模型推算，非开发者披露。*
+*本文为 PaidAppHunt（paidapphunt.com）付费 App 深度拆解系列。数据来源：Apple App Store 公开榜单（2026-12 快照）、Anki 官方 FAQ 与论坛、ankitects/anki 源码与开发文档、第三方监测服务（AppInsider / Sensor Tower / Storelift / Tryatlaso 等，估算口径仅供量级参考）。收入与下载量为第三方模型推算，非开发者披露。*

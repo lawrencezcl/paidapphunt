@@ -7,7 +7,7 @@
  * - VITE_CHECKOUT_URL     : payment link (Stripe / Lemon Squeezy / Paddle);
  *                           unset → mailto contact flow fallback
  * - VITE_ENABLE_SUBMIT    : "false" hides every submit touchpoint
- * - VITE_SITE_URL         : canonical origin for badge links (default https://paidapphunt.icu)
+ * - VITE_SITE_URL         : canonical origin for badge links (default https://paidapphunt.com)
  */
 
 export const CONTACT_EMAIL = 'submit@paidapphunt.icu';
@@ -31,5 +31,5 @@ export function submitPriceUsd(): number | null {
 }
 
 export function siteUrl(): string {
-  return (envFlag('VITE_SITE_URL') || 'https://paidapphunt.icu').replace(/\/$/, '');
+  return (envFlag('VITE_SITE_URL') || 'https://paidapphunt.com').replace(/\/$/, '');
 }

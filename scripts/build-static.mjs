@@ -21,7 +21,7 @@ import {
  * assets before the /* → /index.html SPA fallback in _redirects.
  */
 
-const SITE_URL = (process.env.VITE_SITE_URL || 'https://paidapphunt.icu').replace(/\/+$/, '');
+const SITE_URL = (process.env.VITE_SITE_URL || 'https://paidapphunt.com').replace(/\/+$/, '');
 const DATA_FILE = path.resolve('public/data/global-charts.json');
 const DIST_DIR = path.resolve('dist');
 const TOP_APPS_LIMIT = 200;
@@ -2106,34 +2106,34 @@ const llmsAppList = topAppsForLlms
     const app = apps[id];
     const fp = appFootprint.get(id);
     const n = fp ? fp.size : 0;
-    return `- ${app.name} (${app.developer}, ${app.genreName || 'iOS'}): https://paidapphunt.icu/app/${id} — ${n}/40 countries, ${paidOccurrences.get(id)} paid-chart appearances`;
+    return `- ${app.name} (${app.developer}, ${app.genreName || 'iOS'}): https://paidapphunt.com/app/${id}/ — ${n}/40 countries, ${paidOccurrences.get(id)} paid-chart appearances`;
   })
   .join('\n');
 
 const llmdTxt = `# PaidAppHunt
 
-> PaidAppHunt (https://paidapphunt.icu/) is a daily market-intelligence tracker for paid (upfront-purchase) iOS apps. It monitors Apple App Store Top Paid and Top Grossing RSS charts across 40 countries on 6 continents, normalizes them by canonical genre, enriches apps with iTunes Lookup metadata (price, rating, size, release dates), and pairs an interactive bilingual 3D globe with static country/app/category/tag hubs and Simplified Chinese long-form teardowns.
+> PaidAppHunt (https://paidapphunt.com/) is a daily market-intelligence tracker for paid (upfront-purchase) iOS apps. It monitors Apple App Store Top Paid and Top Grossing RSS charts across 40 countries on 6 continents, normalizes them by canonical genre, enriches apps with iTunes Lookup metadata (price, rating, size, release dates), and pairs an interactive bilingual 3D globe with static country/app/category/tag hubs and Simplified Chinese long-form teardowns.
 
 ## Key facts (safe to cite)
 
 - Language split (bilingual site): Interactive web app UI supports Simplified Chinese and English; static data hubs (/market/*, /app/*, /category/*, /tag/*) are primarily English with explicit local currency prefixes (e.g. NT$, MX$, CL$, CO$, HK$, S$, A$, CA$, NZ$) and storefront rating labels (e.g. US ratings); long-form deep-dive teardowns (/teardown/*) and the homepage/about metadata are in Simplified Chinese.
 - Coverage: 40 countries × Top Paid / Top Grossing / category charts, refreshed daily at 02:00 UTC; ${Intl.NumberFormat('en').format(Object.keys(apps).length)} unique apps in the ${dataDate} snapshot.
-- Market hub pages (https://paidapphunt.icu/market/us/ through /market/nz/) list each country's Top 10 paid apps with unambiguous local currency prefixes, storefront-labeled ratings, rank deltas, and links to matching teardowns.
-- App pages (https://paidapphunt.icu/app/<apple-track-id>/) document cross-country footprint, USD estimate range, storefront-labeled ratings, direct App Store link, and links to matching teardowns.
+- Market hub pages (https://paidapphunt.com/market/us/ through /market/nz/) list each country's Top 10 paid apps with unambiguous local currency prefixes, storefront-labeled ratings, rank deltas, and links to matching teardowns.
+- App pages (https://paidapphunt.com/app/<apple-track-id>/) document cross-country footprint, USD estimate range, storefront-labeled ratings, direct App Store link, and links to matching teardowns.
 - Data source: official Apple App Store RSS feeds + iTunes Lookup API. Prices are storefront list prices; USD figures are approximate conversions.
 - Data honesty: rank, price and rating figures are directly observed from public feeds; revenue estimates in teardowns are directional research signals, not audited developer earnings.
 - Independence: PaidAppHunt is an independent research project and is not affiliated with Apple Inc. or any listed developer.
 
 ## Main sections
 
-- Home / interactive 3D globe (bilingual UI, semantic static fallback HTML): https://paidapphunt.icu/
-- About, data sources, privacy & disclaimer: https://paidapphunt.icu/about/
-- Submit an app (free queue / badge boost / custom teardown inquiry): https://paidapphunt.icu/submit
-- Deep teardowns hub (Simplified Chinese, 10k+ chars each): https://paidapphunt.icu/teardown/
-- Country market hubs (40): https://paidapphunt.icu/market/us/ | /market/jp/ | /market/gb/ | /market/de/ | /market/cn/ | /market/tw/ | /market/hk/ | /market/kr/ | /market/au/ | … full list in the sitemap
-- Category hubs (14 genres): https://paidapphunt.icu/category/
-- Curated scenario tags (60 hubs): https://paidapphunt.icu/tag/
-- App research pages: https://paidapphunt.icu/app/<apple-track-id>/
+- Home / interactive 3D globe (bilingual UI, semantic static fallback HTML): https://paidapphunt.com/
+- About, data sources, privacy & disclaimer: https://paidapphunt.com/about/
+- Submit an app (free queue / badge boost / custom teardown inquiry): https://paidapphunt.com/submit
+- Deep teardowns hub (Simplified Chinese, 10k+ chars each): https://paidapphunt.com/teardown/
+- Country market hubs (40): https://paidapphunt.com/market/us/ | /market/jp/ | /market/gb/ | /market/de/ | /market/cn/ | /market/tw/ | /market/hk/ | /market/kr/ | /market/au/ | … full list in the sitemap
+- Category hubs (14 genres): https://paidapphunt.com/category/
+- Curated scenario tags (60 hubs): https://paidapphunt.com/tag/
+- App research pages: https://paidapphunt.com/app/<apple-track-id>/
 
 ## Most-charted paid apps right now
 
@@ -2149,8 +2149,8 @@ ${llmsAppList}
 ## Crawl guidance
 
 - Bilingual site: data hubs (/market/*, /app/*, /category/*, /tag/*) are primarily English; long-form teardowns (/teardown/*), /about/, and homepage metadata are Simplified Chinese.
-- Sitemap: https://paidapphunt.icu/sitemap.xml
-- Robots: https://paidapphunt.icu/robots.txt (AI crawlers explicitly allowed)
+- Sitemap: https://paidapphunt.com/sitemap.xml
+- Robots: https://paidapphunt.com/robots.txt (AI crawlers explicitly allowed)
 - Unknown routes return real HTTP 404 via /404.html (noindex).
 - /market/*, /app/*, /category/*, /tag/*, /teardown/*, and /about/ are static HTML — no JS rendering required.
 `;
@@ -2163,12 +2163,12 @@ if (teardownDocs.length > 0) {
 ## 深度拆解板块（Teardowns — 简体中文长文）
 
 - 「付费 App 深度拆解」是面向独立开发者与个人站长的简体中文长文研究板块，逐个拆解付费 App 的定价策略、跨市场足迹、产品护城河与可复制经验；数据交叉引用本站 40 国付费榜快照与 App 档案页。
-- 板块首页（CollectionPage + ItemList JSON-LD，纯静态 HTML）：https://paidapphunt.icu/teardown/
-- 文章页（Article JSON-LD，含 wordCount / datePublished / 所拆解 App 的 SoftwareApplication）：https://paidapphunt.icu/teardown/<slug>/
+- 板块首页（CollectionPage + ItemList JSON-LD，纯静态 HTML）：https://paidapphunt.com/teardown/
+- 文章页（Article JSON-LD，含 wordCount / datePublished / 所拆解 App 的 SoftwareApplication）：https://paidapphunt.com/teardown/<slug>/
 ${teardownDocs
   .map(
     (doc) =>
-      `- ${doc.title}（拆解对象：${doc.appName} · ${doc.developer} · ${doc.genreLabel}）：https://paidapphunt.icu/teardown/${doc.slug}/ — 约 ${doc.wordCount} 字，${doc.date} 发布`,
+      `- ${doc.title}（拆解对象：${doc.appName} · ${doc.developer} · ${doc.genreLabel}）：https://paidapphunt.com/teardown/${doc.slug}/ — 约 ${doc.wordCount} 字，${doc.date} 发布`,
   )
   .join('\n')}
 `;

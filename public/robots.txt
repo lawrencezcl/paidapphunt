@@ -47,4 +47,4 @@ Allow: /
 User-agent: CCBot
 Allow: /
 
-Sitemap: https://paidapphunt.icu/sitemap.xml
+Sitemap: https://paidapphunt.com/sitemap.xml
