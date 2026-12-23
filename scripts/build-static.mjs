@@ -534,6 +534,437 @@ ${sitemapEntries
 fs.writeFileSync(path.join(DIST_DIR, 'sitemap.xml'), sitemapXml, 'utf8');
 
 // ---------------------------------------------------------------------------
+// Teardown long-form articles: /teardown/<slug>/  (content/teardowns/*.md)
+//
+// Chinese 万字级 teardown hub for indie devs. Each article is a markdown file
+// with YAML front matter (title / app_id / app_name / developer / genre /
+// date / summary / word_count). Zero-dependency front-matter parser + minimal
+// markdown→HTML renderer; article bodies may be replaced by the writing
+// pipeline at any length — the renderer handles arbitrary lengths.
+// ---------------------------------------------------------------------------
+
+const TEARDOWN_CONTENT_DIR = path.resolve('content/teardowns');
+
+const TEARDOWN_GENRE_LABELS = {
+  '6000': '商务', '6001': '天气', '6002': '实用工具', '6003': '旅游', '6004': '体育',
+  '6005': '社交', '6006': '参考', '6007': '效率工具', '6008': '摄影录像', '6009': '新闻',
+  '6010': '导航', '6011': '音乐', '6012': '生活', '6013': '健康健美', '6014': '游戏',
+  '6015': '财务', '6016': '娱乐', '6017': '教育', '6018': '图书', '6020': '医疗',
+  '6023': '美食佳饮', '6024': '购物', '6026': '开发者工具', '6027': '图形与设计',
+};
+
+function teardownGenreLabel(genreId) {
+  const key = String(genreId || '').trim();
+  if (!key) return 'iOS';
+  if (TEARDOWN_GENRE_LABELS[key]) return TEARDOWN_GENRE_LABELS[key];
+  if (/^\d+$/.test(key)) return `分类 ${key}`;
+  return key;
+}
+
+function parseMarkdownFrontMatter(raw) {
+  const text = String(raw || '').replace(/^\uFEFF/, '');
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
+  if (!match) return { data: {}, body: text };
+  const data = {};
+  for (const line of match[1].split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const kv = /^([A-Za-z0-9_-]+)\s*:\s?(.*)$/.exec(line);
+    if (!kv) continue;
+    let value = kv[2].trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
+    ) {
+      value = value.slice(1, -1);
+    }
+    data[kv[1]] = value;
+  }
+  return { data, body: text.slice(match[0].length) };
+}
+
+function renderInlineMarkdown(text) {
+  let s = escapeHtml(text);
+  s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[\s（(【「『])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  s = s.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, '<a href="$2">$1</a>');
+  return s;
+}
+
+function parseMarkdownTableRow(line) {
+  const t = line.trim();
+  if (!t.startsWith('|')) return null;
+  let inner = t.slice(1);
+  if (inner.endsWith('|')) inner = inner.slice(0, -1);
+  return inner.split('|').map((c) => c.trim());
+}
+
+function renderMarkdownBody(body) {
+  const lines = String(body || '').replace(/\r\n/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+
+    if (trimmed.startsWith('```')) {
+      const code = [];
+      i += 1;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        code.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      out.push(`<pre><code>${escapeHtml(code.join('\n'))}</code></pre>`);
+      continue;
+    }
+
+    if (trimmed === '') {
+      i += 1;
+      continue;
+    }
+
+    if (/^([-*_])(\s*\1){2,}$/.test(trimmed)) {
+      out.push('<hr />');
+      i += 1;
+      continue;
+    }
+
+    const h = /^(#{1,6})\s+(.+)$/.exec(trimmed);
+    if (h) {
+      const level = h[1].length <= 1 ? 2 : Math.min(h[1].length, 6);
+      out.push(`<h${level}>${renderInlineMarkdown(h[2])}</h${level}>`);
+      i += 1;
+      continue;
+    }
+
+    if (trimmed.startsWith('>')) {
+      const quote = [];
+      while (i < lines.length && lines[i].trim().startsWith('>')) {
+        quote.push(lines[i].trim().replace(/^>\s?/, ''));
+        i += 1;
+      }
+      out.push(`<blockquote>${renderMarkdownBody(quote.join('\n'))}</blockquote>`);
+      continue;
+    }
+
+    if (
+      trimmed.startsWith('|') &&
+      i + 1 < lines.length &&
+      /^\|?\s*:?-{2,}:?\s*\|/.test(lines[i + 1].trim())
+    ) {
+      const header = parseMarkdownTableRow(trimmed);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        rows.push(parseMarkdownTableRow(lines[i]));
+        i += 1;
+      }
+      out.push(`<table>
+        <thead><tr>${header.map((c) => `<th>${renderInlineMarkdown(c)}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${renderInlineMarkdown(c)}</td>`).join('')}</tr>`).join('\n')}</tbody>
+      </table>`);
+      continue;
+    }
+
+    if (/^[-*+]\s+/.test(trimmed)) {
+      const items = [];
+      while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^[-*+]\s+/, ''));
+        i += 1;
+      }
+      out.push(`<ul>\n${items.map((it) => `<li>${renderInlineMarkdown(it)}</li>`).join('\n')}\n</ul>`);
+      continue;
+    }
+
+    if (/^\d+[.)]\s+/.test(trimmed)) {
+      const items = [];
+      while (i < lines.length && /^\d+[.)]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^\d+[.)]\s+/, ''));
+        i += 1;
+      }
+      out.push(`<ol>\n${items.map((it) => `<li>${renderInlineMarkdown(it)}</li>`).join('\n')}\n</ol>`);
+      continue;
+    }
+
+    const para = [trimmed];
+    i += 1;
+    while (i < lines.length) {
+      const next = lines[i].trim();
+      if (
+        next === '' ||
+        next.startsWith('```') ||
+        next.startsWith('#') ||
+        next.startsWith('>') ||
+        next.startsWith('|') ||
+        /^[-*+]\s+/.test(next) ||
+        /^\d+[.)]\s+/.test(next) ||
+        /^([-*_])(\s*\1){2,}$/.test(next)
+      ) break;
+      para.push(next);
+      i += 1;
+    }
+    out.push(`<p>${renderInlineMarkdown(para.join('\n'))}</p>`);
+  }
+  return out.join('\n');
+}
+
+const teardownFiles = fs.existsSync(TEARDOWN_CONTENT_DIR)
+  ? fs.readdirSync(TEARDOWN_CONTENT_DIR).filter((f) => f.toLowerCase().endsWith('.md')).sort()
+  : [];
+
+const teardownDocs = teardownFiles
+  .map((file) => {
+    const slug = file.replace(/\.md$/i, '');
+    const { data, body } = parseMarkdownFrontMatter(
+      fs.readFileSync(path.join(TEARDOWN_CONTENT_DIR, file), 'utf8'),
+    );
+    const appId = String(data.app_id || '').replace(/\D/g, '');
+    const linkedApp = appId ? apps[appId] : undefined;
+    return {
+      slug,
+      title: data.title || slug,
+      appId,
+      appName: data.app_name || (linkedApp ? linkedApp.name : '') || '付费 App',
+      developer: data.developer || (linkedApp ? linkedApp.developer : '') || '',
+      genreLabel: teardownGenreLabel(data.genre || (linkedApp ? linkedApp.genreId : '')),
+      date: data.date || dataDate,
+      summary: data.summary || '',
+      wordCount: Number(data.word_count) || String(body || '').replace(/\s+/g, '').length,
+      icon: linkedApp && linkedApp.icon ? linkedApp.icon : '',
+      bodyHtml: renderMarkdownBody(body),
+    };
+  })
+  .sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
+
+const TEARDOWN_ARTICLE_CSS = `
+  article.teardown { max-width: 760px; }
+  article.teardown h1 { font-size: 29px; line-height: 1.4; }
+  article.teardown .prose { font-size: 17px; line-height: 1.75; color: #cbd5e1; margin-top: 28px; }
+  article.teardown .prose p { margin: 1.2em 0; }
+  article.teardown .prose h2 { text-transform: none; letter-spacing: 0; font-size: 23px; line-height: 1.45; margin: 52px 0 14px; color: #f1f5f9; }
+  article.teardown .prose h3 { text-transform: none; letter-spacing: 0; font-size: 19px; margin: 36px 0 10px; color: #f1f5f9; }
+  article.teardown .prose h4, article.teardown .prose h5, article.teardown .prose h6 { text-transform: none; letter-spacing: 0; font-size: 17px; margin: 28px 0 8px; color: #f1f5f9; }
+  article.teardown .prose ul, article.teardown .prose ol { margin: 1.2em 0; padding-left: 1.7em; }
+  article.teardown .prose li { margin: .5em 0; }
+  article.teardown .prose strong { color: #f1f5f9; }
+  article.teardown .prose blockquote { margin: 1.5em 0; padding: 12px 18px; border-left: 3px solid #38bdf8; background: #0f172a; border-radius: 0 10px 10px 0; color: #94a3b8; }
+  article.teardown .prose blockquote p { margin: .35em 0; }
+  article.teardown .prose code { background: #0f172a; border: 1px solid #1e293b; border-radius: 6px; padding: 1px 6px; font-size: .9em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  article.teardown .prose pre { background: #0f172a; border: 1px solid #1e293b; border-radius: 10px; padding: 14px 16px; overflow-x: auto; line-height: 1.6; margin: 1.5em 0; }
+  article.teardown .prose pre code { background: none; border: none; padding: 0; font-size: .92em; }
+  article.teardown .prose table { margin: 1.6em 0; }
+  article.teardown .prose hr { border: 0; border-top: 1px solid #1e293b; margin: 40px 0; }
+  article.teardown ul.rel { list-style: none; padding: 0; margin: 10px 0 0; }
+  article.teardown ul.rel li { padding: 11px 0; border-bottom: 1px solid #172033; }
+  article.teardown ul.rel li:last-child { border-bottom: none; }
+  article.teardown ul.rel a { font-weight: 600; font-size: 15px; }
+  article.teardown ul.rel .rel-meta { display: block; color: #64748b; font-size: 12px; margin-top: 3px; }
+`;
+
+let teardownPagesWritten = 0;
+for (const doc of teardownDocs) {
+  const canonicalPath = `/teardown/${doc.slug}/`;
+  const wordCountLabel = `${Intl.NumberFormat('en').format(doc.wordCount)} 字`;
+
+  const related = teardownDocs.filter((d) => d.slug !== doc.slug).slice(0, 6);
+  const relatedHtml = related.length
+    ? `      <h2>相关阅读</h2>
+      <ul class="rel">
+      ${related
+        .map(
+          (d) =>
+            `<li><a href="/teardown/${d.slug}/">${escapeHtml(d.title)}</a><span class="rel-meta">${escapeHtml(d.appName)} · ${escapeHtml(d.date)} · 约 ${Intl.NumberFormat('en').format(d.wordCount)} 字</span></li>`,
+        )
+        .join('\n      ')}
+      </ul>`
+    : '';
+
+  const iconImg = doc.icon ? `<img src="${escapeHtml(doc.icon)}" alt="${escapeHtml(doc.appName)} icon" />` : '';
+  const globeCta = doc.appId
+    ? `      <a class="cta" href="/app/${doc.appId}/">在 40 国 3D 地球上查看 ${escapeHtml(doc.appName)} 的国家足迹 →</a>`
+    : '';
+
+  const title = clampText(`${doc.title} · 付费 App 深度拆解 · PaidAppHunt`, 68);
+  const description = clampText(
+    doc.summary || `深度拆解付费 App「${doc.appName}」：定价策略、40 国市场足迹、产品护城河与独立开发者可复制的经验。`,
+    158,
+  );
+
+  const articleNode = {
+    '@type': 'Article',
+    headline: doc.title,
+    description: doc.summary || description,
+    inLanguage: 'zh-CN',
+    datePublished: doc.date,
+    dateModified: doc.date,
+    wordCount: doc.wordCount,
+    author: { '@type': 'Organization', name: 'PaidAppHunt Research', url: `${SITE_URL}/` },
+    publisher: { '@type': 'Organization', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+    mainEntityOfPage: `${SITE_URL}${canonicalPath}`,
+    image: doc.icon || `${SITE_URL}/og-image.png`,
+    about: {
+      '@type': 'SoftwareApplication',
+      name: doc.appName,
+      operatingSystem: 'iOS',
+      applicationCategory: doc.genreLabel,
+      ...(doc.developer ? { author: { '@type': 'Organization', name: doc.developer } } : {}),
+      ...(doc.appId ? { url: appStoreLink(doc.appId) } : {}),
+    },
+  };
+
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebPage',
+        name: title,
+        url: `${SITE_URL}${canonicalPath}`,
+        description,
+        inLanguage: 'zh-CN',
+        dateModified: doc.date,
+        isPartOf: { '@type': 'WebSite', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+        mainEntity: articleNode,
+      },
+      articleNode,
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: '付费 App 深度拆解', item: `${SITE_URL}/teardown/` },
+          { '@type': 'ListItem', position: 3, name: doc.title, item: `${SITE_URL}${canonicalPath}` },
+        ],
+      },
+    ],
+  };
+
+  const html = `${pageHead({ title, description, canonicalPath, jsonLd, ogImage: doc.icon || undefined })}
+    <style>${TEARDOWN_ARTICLE_CSS}</style>
+    <article class="teardown">
+      <div class="hero">
+        ${iconImg}
+        <div>
+          <h1>${escapeHtml(doc.title)}</h1>
+          <p class="subtitle">${escapeHtml(doc.developer)} · ${escapeHtml(doc.genreLabel)} · ${escapeHtml(doc.date)} 发布 · 约 ${wordCountLabel}</p>
+        </div>
+      </div>
+      <ul class="chips">
+        <li><a href="/teardown/">付费 App 深度拆解</a></li>
+        ${doc.appId ? `<li><a href="/app/${doc.appId}/">${escapeHtml(doc.appName)} 数据档案</a></li>` : ''}
+        ${doc.appId ? `<li><a href="${escapeHtml(appStoreLink(doc.appId))}" rel="noopener nofollow">App Store 页面</a></li>` : ''}
+      </ul>
+      <div class="prose">
+${doc.bodyHtml}
+      </div>
+${globeCta}
+${relatedHtml}
+    </article>
+${pageFooter(dataDate, marketLinks)}`;
+
+  const dir = path.join(DIST_DIR, 'teardown', doc.slug);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'index.html'), html, 'utf8');
+  teardownPagesWritten += 1;
+}
+
+// Teardown hub: /teardown/
+if (teardownDocs.length > 0) {
+  const canonicalPath = '/teardown/';
+  const title = '付费 App 深度拆解 — 万字级付费 App 研究长文 · PaidAppHunt';
+  const description = clampText(
+    '付费 App 深度拆解：面向独立开发者与个人站长的中文万字长文研究，逐个拆解全球付费榜 App 的定价策略、40 国市场足迹、产品护城河与可复制的增长经验。',
+    158,
+  );
+
+  const itemList = teardownDocs.map((doc, idx) => ({
+    '@type': 'ListItem',
+    position: idx + 1,
+    name: doc.title,
+    url: `${SITE_URL}/teardown/${doc.slug}/`,
+  }));
+
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'CollectionPage',
+        name: title,
+        url: `${SITE_URL}${canonicalPath}`,
+        description,
+        inLanguage: 'zh-CN',
+        dateModified: dataDate,
+        isPartOf: { '@type': 'WebSite', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+      },
+      {
+        '@type': 'ItemList',
+        name: '付费 App 深度拆解文章列表',
+        numberOfItems: itemList.length,
+        itemListElement: itemList,
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: '付费 App 深度拆解', item: `${SITE_URL}${canonicalPath}` },
+        ],
+      },
+    ],
+  };
+
+  const cards = teardownDocs
+    .map(
+      (doc) => `      <article class="tcard">
+        <h3><a href="/teardown/${doc.slug}/">${escapeHtml(doc.title)}</a></h3>
+        <p class="tsum">${escapeHtml(doc.summary)}</p>
+        <p class="tmeta">${escapeHtml(doc.date)}<span class="sep">·</span>约 ${Intl.NumberFormat('en').format(doc.wordCount)} 字<span class="sep">·</span>${escapeHtml(doc.genreLabel)}<span class="sep">·</span>${escapeHtml(doc.appName)}（${escapeHtml(doc.developer)}）</p>
+      </article>`,
+    )
+    .join('\n');
+
+  const html = `${pageHead({ title, description, canonicalPath, jsonLd })}
+    <style>
+  .tcard { background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 18px 20px; margin: 14px 0; }
+  .tcard h3 { margin: 0 0 8px; font-size: 18px; line-height: 1.5; color: #f1f5f9; }
+  .tcard .tsum { color: #94a3b8; font-size: 14px; line-height: 1.7; margin: 0 0 10px; }
+  .tcard .tmeta { color: #64748b; font-size: 12px; margin: 0; }
+  .tcard .tmeta .sep { margin: 0 6px; color: #334155; }
+    </style>
+      <h1>付费 App 深度拆解</h1>
+      <p class="subtitle">面向独立开发者与个人站长的万字级付费 App 研究长文 — 定价策略 · 40 国市场足迹 · 产品护城河 · 可复制经验。</p>
+      <p class="meta-line">共 ${teardownDocs.length} 篇 · 数据底座：40 国 App Store Top Paid 每日快照</p>
+${cards}
+      <a class="cta" href="/">打开 40 国 3D 付费榜地球 →</a>
+${pageFooter(dataDate, marketLinks)}`;
+
+  fs.mkdirSync(path.join(DIST_DIR, 'teardown'), { recursive: true });
+  fs.writeFileSync(path.join(DIST_DIR, 'teardown', 'index.html'), html, 'utf8');
+}
+
+// Teardown URLs → sitemap.xml (append before </urlset>)
+if (teardownDocs.length > 0) {
+  const teardownSitemapUrls = [
+    { path: '/teardown/', lastmod: dataDate },
+    ...teardownDocs.map((doc) => ({ path: `/teardown/${doc.slug}/`, lastmod: doc.date })),
+  ];
+  const teardownUrlXml = teardownSitemapUrls
+    .map(
+      ({ path: p, lastmod }) => `  <url>
+    <loc>${escapeXml(`${SITE_URL}${p}`)}</loc>
+    <lastmod>${escapeXml(lastmod)}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>`,
+    )
+    .join('\n');
+  const sitemapFile = path.join(DIST_DIR, 'sitemap.xml');
+  const existingSitemap = fs.readFileSync(sitemapFile, 'utf8');
+  fs.writeFileSync(
+    sitemapFile,
+    existingSitemap.replace('</urlset>', `${teardownUrlXml}\n</urlset>`),
+    'utf8',
+  );
+}
+
+// ---------------------------------------------------------------------------
 // llms.txt
 // ---------------------------------------------------------------------------
 
@@ -587,6 +1018,30 @@ ${llmsAppList}
 - /market/* and /app/* are static HTML — no JS rendering required.
 `;
 fs.writeFileSync(path.join(DIST_DIR, 'llms.txt'), llmdTxt, 'utf8');
+
+// --- teardown section (appended): llms.txt board listing + build log ---
+if (teardownDocs.length > 0) {
+  const llmsTeardownSection = `
+
+## 深度拆解板块（Teardowns — 中文长文板块）
+
+- 「付费 App 深度拆解」是面向独立开发者与个人站长的中文长文研究板块，每篇 ≥10,000 字，逐个拆解付费 App 的定价策略、跨市场足迹、产品护城河与可复制经验；数据交叉引用本站 40 国付费榜快照与 App 档案页。
+- 板块首页（CollectionPage + ItemList JSON-LD，纯静态 HTML）：https://paidapphunt.icu/teardown/
+- 文章页（Article JSON-LD，含 wordCount / datePublished / 所拆解 App 的 SoftwareApplication）：https://paidapphunt.icu/teardown/<slug>/
+${teardownDocs
+  .map(
+    (doc) =>
+      `- ${doc.title}（拆解对象：${doc.appName} · ${doc.developer} · ${doc.genreLabel}）：https://paidapphunt.icu/teardown/${doc.slug}/ — 约 ${doc.wordCount} 字，${doc.date} 发布`,
+  )
+  .join('\n')}
+- 注意：该板块正文为简体中文；站点其余研究页面为英文。
+`;
+  fs.appendFileSync(path.join(DIST_DIR, 'llms.txt'), llmsTeardownSection, 'utf8');
+}
+
+console.log(
+  `build-static: wrote ${teardownPagesWritten} teardown articles + hub (${teardownDocs.length} docs) → dist/teardown/`,
+);
 
 console.log(
   `build-static: wrote ${marketPagesWritten} market pages, ${appPagesWritten} app pages, ` +

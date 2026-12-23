@@ -1,4 +1,4 @@
-import { Bookmark, Globe2, List, Moon, Rocket, Search, Sun } from 'lucide-react';
+import { Bookmark, Globe2, List, Moon, Newspaper, Rocket, Search, Sun } from 'lucide-react';
 import { COPY } from '../lib/i18n';
 import { submitEnabled } from '../lib/monetize';
 import type { ActiveTab, Locale } from '../types';
@@ -122,6 +122,15 @@ export function TopBar({
               </button>
             );
           })}
+          {/* Teardown hub: build-time SSG section, full-page nav out of the SPA */}
+          <a
+            href="/teardown/"
+            className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap"
+            style={{ color: 'var(--fg-muted)' }}
+          >
+            <Newspaper className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden sm:inline">{t.navTeardown}</span>
+          </a>
         </nav>
 
         {/* Zone 3: Global Utilities (Search ⌘K, Language, Theme) */}
