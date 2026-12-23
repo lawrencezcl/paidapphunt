@@ -1,7 +1,8 @@
-import { Bookmark, ExternalLink, Star, X } from 'lucide-react';
+import { Bookmark, ExternalLink, Rocket, Star, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatCompactNumber, getAppAppearances } from '../lib/analytics';
 import { COPY, genreLabel } from '../lib/i18n';
+import { submitEnabled } from '../lib/monetize';
 import type { AppMeta, GlobalSnapshot, Locale } from '../types';
 import { AppIcon } from './AppIcon';
 
@@ -13,6 +14,7 @@ interface AppDetailDialogProps {
   isSaved: boolean;
   onToggleSave: (id: string) => void;
   onFlyToCountry: (countryKey: string) => void;
+  onOpenSubmit?: () => void;
   onClose: () => void;
 }
 
@@ -55,6 +57,7 @@ export function AppDetailDialog({
   isSaved,
   onToggleSave,
   onFlyToCountry,
+  onOpenSubmit,
   onClose,
 }: AppDetailDialogProps) {
   const t = COPY[locale];
@@ -302,6 +305,33 @@ export function AppDetailDialog({
                 {description.length >= 415 ? '…' : ''}
               </p>
             </div>
+          )}
+
+          {/* Feature your app (monetization touchpoint, PAH-04 v2) */}
+          {submitEnabled() && onOpenSubmit && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenSubmit();
+                dialogRef.current?.close();
+              }}
+              className="flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-xs transition-opacity cursor-pointer hover:opacity-85"
+              style={{
+                borderColor: 'color-mix(in srgb, var(--accent) 35%, transparent)',
+                background: 'color-mix(in srgb, var(--accent) 8%, transparent)',
+              }}
+            >
+              <span className="text-left leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                {t.detailFeatureYourApp}
+              </span>
+              <span
+                className="inline-flex shrink-0 items-center gap-1.5 font-semibold whitespace-nowrap"
+                style={{ color: 'var(--accent)' }}
+              >
+                <Rocket className="h-3.5 w-3.5" />
+                {t.detailFeatureCta}
+              </span>
+            </button>
           )}
 
           {/* Actions */}

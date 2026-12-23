@@ -10,6 +10,8 @@ import { SyncStatusDialog } from './components/SyncStatusDialog';
 import { TopBar } from './components/TopBar';
 import { useSaved } from './hooks/useSaved';
 import { computeMarketMetrics } from './lib/analytics';
+import { submitEnabled } from './lib/monetize';
+import SubmitPage from './pages/SubmitPage';
 import {
   CHANNEL_OPTIONS,
   COPY,
@@ -52,10 +54,19 @@ function getEffectiveIsDark(): boolean {
 
 const QUICK_MARKETS = ['us', 'ch', 'se', 'de', 'gb', 'jp', 'kr', 'cn', 'tw', 'hk', 'sg', 'au', 'br', 'ae', 'za'];
 
+function getInitialTab(): ActiveTab {
+  // Support deep links like /submit into the static SPA (Cloudflare Pages
+  // serves index.html for all paths via public/_redirects).
+  if (submitEnabled() && typeof window !== 'undefined' && window.location.pathname === '/submit') {
+    return 'submit';
+  }
+  return 'globe';
+}
+
 export default function App() {
   const [snapshot, setSnapshot] = useState<GlobalSnapshot | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<ActiveTab>('globe');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() => getInitialTab());
   const [locale, setLocale] = useState<Locale>(() => readInitialLocale());
   const [isDark, setIsDark] = useState<boolean>(() => getEffectiveIsDark());
 
@@ -155,6 +166,25 @@ export default function App() {
     }
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
   }, [locale]);
+
+  // Keep the address bar in sync with the submit tab so the route is
+  // shareable / back-button friendly (history API, no router dependency).
+  const selectTab = useCallback((tab: ActiveTab) => {
+    setActiveTab(tab);
+    const target = tab === 'submit' ? '/submit' : '/';
+    if (window.location.pathname !== target) {
+      window.history.pushState({}, '', target);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const isSubmit = window.location.pathname === '/submit';
+      setActiveTab((prev) => (isSubmit ? 'submit' : prev === 'submit' ? 'globe' : prev));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   // Follow OS scheme & cross-tab storage changes (per Modern Web Guidance dark-mode-toggle)
   useEffect(() => {
@@ -268,7 +298,7 @@ export default function App() {
         savedCount={savedCount}
         countryCount={snapshot.countryCount}
         fetchedDate={snapshot.fetchedDate}
-        onSelectTab={setActiveTab}
+        onSelectTab={selectTab}
         onToggleLocale={() => setLocale((prev) => (prev === 'zh' ? 'en' : 'zh'))}
         onToggleTheme={handleToggleTheme}
         onOpenSearch={() => setCmdOpen(true)}
@@ -535,7 +565,7 @@ export default function App() {
                 onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
                 onExploreMarket={(cc) => {
                   setDirCountry(cc);
-                  setActiveTab('directory');
+                  selectTab('directory');
                 }}
               />
             </div>
@@ -554,6 +584,8 @@ export default function App() {
             onToggleSave={toggleSaved}
             onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
           />
+        ) : activeTab === 'submit' ? (
+          <SubmitPage locale={locale} onBack={() => selectTab('globe')} />
         ) : (
           <SavedView
             snapshot={snapshot}
@@ -562,7 +594,7 @@ export default function App() {
             onToggleSave={toggleSaved}
             onClearSaved={clearSaved}
             onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
-            onGoGlobe={() => setActiveTab('globe')}
+            onGoGlobe={() => selectTab('globe')}
           />
         )}
       </main>
@@ -576,8 +608,9 @@ export default function App() {
         onToggleSave={toggleSaved}
         onFlyToCountry={(cc) => {
           setSelectedCountry(cc);
-          setActiveTab('globe');
+          selectTab('globe');
         }}
+        onOpenSubmit={submitEnabled() ? () => selectTab('submit') : undefined}
         onClose={() => setDetailApp(null)}
       />
 
@@ -588,7 +621,7 @@ export default function App() {
         onClose={() => setCmdOpen(false)}
         onPickCountry={(cc) => {
           setSelectedCountry(cc);
-          setActiveTab('globe');
+          selectTab('globe');
         }}
         onPickApp={(app) => setDetailApp({ app, countryKey: null })}
       />

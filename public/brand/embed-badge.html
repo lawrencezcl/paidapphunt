@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="index,follow" />
+<title>As featured on PaidAppHunt — Embed Badge</title>
+<meta name="description" content="Grab the free 'As featured on PaidAppHunt' badge. Copy the HTML snippet and embed it on your launch page, footer, or press kit to link back to your listing." />
+<style>
+  :root {
+    --bg: #0b0e14;
+    --surface: #12161f;
+    --border: #232a37;
+    --fg: #eef2f8;
+    --fg-muted: #98a2b3;
+    --accent: #0ebc5f;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--fg);
+    min-height: 100vh;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 48px 20px;
+    line-height: 1.6;
+  }
+  main { max-width: 640px; width: 100%; }
+  header { margin-bottom: 28px; }
+  h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 8px; }
+  header p { color: var(--fg-muted); font-size: 14px; }
+  section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    margin-bottom: 18px;
+  }
+  h2 { font-size: 15px; font-weight: 700; margin-bottom: 12px; }
+  .badge-preview { display: flex; justify-content: center; padding: 20px 0; background: #ffffff; border-radius: 12px; margin-bottom: 16px; }
+  pre {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    overflow-x: auto;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--fg-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; align-items: center; }
+  button, a.cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--accent);
+    color: #06281a;
+    font-weight: 700;
+    font-size: 13px;
+    padding: 10px 16px;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  button.ghost, a.ghost { background: transparent; color: var(--fg); border: 1px solid var(--border); }
+  .url-row { display: flex; gap: 8px; margin-bottom: 14px; }
+  .url-row input {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--fg);
+    font-size: 13px;
+    padding: 10px 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .url-row button { padding: 10px 14px; font-size: 12px; }
+  footer { color: var(--fg-muted); font-size: 12px; margin-top: 26px; text-align: center; }
+  footer a { color: var(--accent); text-decoration: none; }
+  .hint { color: var(--fg-muted); font-size: 12.5px; margin-top: 10px; }
+  .status { font-size: 12px; color: var(--accent); min-width: 60px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>As featured on PaidAppHunt</h1>
+    <p>Free embed badge for featured developers. Drop it on your launch page, footer, or press kit — it links straight back to your app on paidapphunt.icu.</p>
+  </header>
+
+  <section aria-label="Badge preview">
+    <h2>1 · Preview</h2>
+    <div class="badge-preview" id="badgePreview"></div>
+  </section>
+
+  <section aria-label="Customize link">
+    <h2>2 · Point it at your app</h2>
+    <div class="url-row">
+      <input id="linkUrl" type="text" spellcheck="false" value="https://paidapphunt.icu" aria-label="Your PaidAppHunt link" />
+      <button type="button" id="applyUrl">Apply</button>
+    </div>
+    <p class="hint">Default links to the PaidAppHunt homepage. Paste your app page URL (or any campaign link with ?ref=badge) after your listing goes live.</p>
+  </section>
+
+  <section aria-label="Snippet">
+    <h2>3 · Copy &amp; paste into your site</h2>
+    <pre id="snippetBox"></pre>
+    <div class="row">
+      <button type="button" id="copyHtml">Copy HTML</button>
+      <button type="button" class="ghost" id="copyIframe">Copy iframe embed</button>
+      <span class="status" id="copyStatus" role="status"></span>
+    </div>
+    <p class="hint">The HTML snippet is a self-contained &lt;a&gt; + inline SVG — no JS, no tracking. The iframe version also works and auto-updates if the badge design changes.</p>
+  </section>
+
+  <footer>
+    Featured listing? Claim it via <a href="mailto:submit@paidapphunt.icu">submit@paidapphunt.icu</a> ·
+    <a href="https://paidapphunt.icu/submit">Submit your paid app</a>
+  </footer>
+</main>
+
+<script>
+(function () {
+  var SITE = 'https://paidapphunt.icu';
+  var BADGE_URL = SITE + '/brand/embed-badge.html';
+  var linkUrl = SITE;
+  var iframeSnippet = '';
+
+  function badgeSvg() {
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="214" height="44" viewBox="0 0 214 44" role="img" aria-label="As featured on PaidAppHunt">'
+      + '<rect x="0.75" y="0.75" width="212.5" height="42.5" rx="10" fill="#111111" stroke="#333333" stroke-width="1.5"/>'
+      + '<circle cx="22" cy="22" r="8" fill="#0ebc5f"/>'
+      + '<path d="M18.5 22.3l2.2 2.2 4.8-4.8" fill="none" stroke="#111111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
+      + '<text x="38" y="17" font-family="system-ui, -apple-system, sans-serif" font-size="10" fill="#b3b3b3">AS FEATURED ON</text>'
+      + '<text x="38" y="31" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="600" fill="#ffffff">PaidAppHunt</text>'
+      + '</svg>';
+  }
+
+  function htmlSnippet() {
+    return '<a href="' + linkUrl + '" target="_blank" rel="noopener">' + badgeSvg() + '</a>';
+  }
+
+  function iframeSnippetFor() {
+    return '<iframe src="' + BADGE_URL + '" width="240" height="70" style="border:0;overflow:hidden" loading="lazy" title="As featured on PaidAppHunt"></iframe>';
+  }
+
+  function render() {
+    iframeSnippet = iframeSnippetFor();
+    document.getElementById('badgePreview').innerHTML = htmlSnippet();
+    document.getElementById('snippetBox').textContent = htmlSnippet();
+  }
+
+  function apply() {
+    var v = document.getElementById('linkUrl').value.trim();
+    if (/^https?:\/\/.+/i.test(v)) linkUrl = v;
+    render();
+  }
+
+  function flash(msg) {
+    var el = document.getElementById('copyStatus');
+    el.textContent = msg;
+    setTimeout(function () { el.textContent = ''; }, 2000);
+  }
+
+  function copy(text, msg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { flash(msg); }, function () { fallbackCopy(text, msg); });
+    } else {
+      fallbackCopy(text, msg);
+    }
+  }
+
+  function fallbackCopy(text, msg) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); flash(msg); } catch (e) { flash('Select & copy manually'); }
+    document.body.removeChild(ta);
+  }
+
+  document.getElementById('applyUrl').addEventListener('click', apply);
+  document.getElementById('linkUrl').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') apply();
+  });
+  document.getElementById('copyHtml').addEventListener('click', function () {
+    copy(htmlSnippet(), 'Copied HTML!');
+  });
+  document.getElementById('copyIframe').addEventListener('click', function () {
+    copy(iframeSnippet, 'Copied iframe!');
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

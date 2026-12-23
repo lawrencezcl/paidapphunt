@@ -8,6 +8,7 @@
     "build": "vite build && node scripts/build-static.mjs",
     "preview": "vite preview",
     "sync": "node scripts/fetch-global-charts.mjs",
+    "outreach": "node scripts/export-outreach.mjs",
     "lint": "tsc --noEmit",
     "test": "tsx --test src/lib/analytics.test.ts"
   },

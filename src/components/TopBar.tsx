@@ -1,5 +1,6 @@
-import { Bookmark, Globe2, List, Moon, Search, Sun } from 'lucide-react';
+import { Bookmark, Globe2, List, Moon, Rocket, Search, Sun } from 'lucide-react';
 import { COPY } from '../lib/i18n';
+import { submitEnabled } from '../lib/monetize';
 import type { ActiveTab, Locale } from '../types';
 
 interface TopBarProps {
@@ -30,11 +31,15 @@ export function TopBar({
   onOpenSync,
 }: TopBarProps) {
   const t = COPY[locale];
+  const showSubmit = submitEnabled();
 
   const tabs: Array<{ id: ActiveTab; label: string; icon: typeof Globe2; badge?: number }> = [
     { id: 'globe', label: t.navGlobe, icon: Globe2 },
     { id: 'directory', label: t.navDirectory, icon: List },
     { id: 'saved', label: t.navSaved, icon: Bookmark, badge: savedCount > 0 ? savedCount : undefined },
+    ...(showSubmit
+      ? [{ id: 'submit' as ActiveTab, label: t.navSubmit, icon: Rocket }]
+      : []),
   ];
 
   return (

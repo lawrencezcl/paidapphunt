@@ -11,3 +11,4 @@ coverage/
 .playwright-cli/
 .aistudio/
 data/runtime-store.json
+dist-outreach.csv

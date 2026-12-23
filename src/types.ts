@@ -13,7 +13,7 @@ export type GenreKey =
   | '6017'; // Education
 
 export type HeatLens = 'price' | 'reach' | 'rating' | 'arcs';
-export type ActiveTab = 'globe' | 'directory' | 'saved';
+export type ActiveTab = 'globe' | 'directory' | 'saved' | 'submit';
 
 export interface ChartRow {
   /** 1-based rank */
