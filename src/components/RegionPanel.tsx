@@ -1,6 +1,7 @@
 import { ArrowRight, Grid2x2, List as ListIcon, Star } from 'lucide-react';
 import { useState } from 'react';
 import type { MarketMetrics } from '../lib/analytics';
+import { formatLocalPrice, ratingSourceLabel } from '../lib/currency';
 import { COPY, genreLabel } from '../lib/i18n';
 import type { AppMeta, GlobalSnapshot, Locale } from '../types';
 import { AppIcon } from './AppIcon';
@@ -171,12 +172,14 @@ export function RegionPanel({
               : app.hasLookup
                 ? t.ratingNoReviews
                 : t.ratingPending;
+            const localPrice = formatLocalPrice(row.p, row.cur || m.cur);
+            const ratingTitle = hasRating ? ` · ${ratingSourceLabel(app.storeUrl, locale)}` : '';
             return (
               <button
                 key={`${metric.chartKey}-${row.id}`}
                 type="button"
                 onClick={() => onSelectApp(app, m.code.toLowerCase(), metric.chartKey)}
-                title={`#${row.r} ${app.name} · ${row.p} · ${ratingText}`}
+                title={`#${row.r} ${app.name} · ${localPrice} · ${ratingText}${ratingTitle}`}
                 className="group flex flex-col items-center gap-1 rounded-xl p-1.5 transition-transform hover:-translate-y-0.5 cursor-pointer"
                 style={{ background: 'var(--surface-muted)' }}
               >
@@ -203,7 +206,7 @@ export function RegionPanel({
                   className="w-full truncate text-center text-[10px] font-mono-num leading-none"
                   style={{ color: 'var(--fg-muted)' }}
                 >
-                  {row.p || (row.usd > 0 ? `$${row.usd}` : 'Free')}
+                  {localPrice || (row.usd > 0 ? `$${row.usd}` : 'Free')}
                 </span>
                 <span
                   className="w-full truncate text-center text-[9.5px] leading-none"
@@ -265,7 +268,7 @@ export function RegionPanel({
                   </div>
                 </div>
                 <span className="shrink-0 font-mono-num text-xs font-semibold" style={{ color: 'var(--fg)' }}>
-                  {row.p}
+                  {formatLocalPrice(row.p, row.cur || m.cur)}
                 </span>
               </button>
             );

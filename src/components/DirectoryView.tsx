@@ -5,9 +5,11 @@ import {
   filterAndSortDirectory,
   formatCompactNumber,
 } from '../lib/analytics';
+import { extractStorefrontCode } from '../lib/currency';
 import { CHANNEL_OPTIONS, COPY, GENRE_OPTIONS, genreLabel } from '../lib/i18n';
 import type { AppMeta, ChartChannel, GenreKey, GlobalSnapshot, Locale, TagMeta, TagsPayload } from '../types';
 import { AppIcon } from './AppIcon';
+import { TagStrip } from './TagStrip';
 
 interface DirectoryViewProps {
   snapshot: GlobalSnapshot;
@@ -102,6 +104,13 @@ export function DirectoryView({
           {entries.length} {t.appCountLabel} · {snapshot.fetchedDate}
         </div>
       </div>
+
+      {/* Scenario Tag Pills (PAH-R09) */}
+      <TagStrip
+        tagsPayload={tagsPayload ?? null}
+        locale={locale}
+        label={locale === 'zh' ? '场景标签 →' : 'Tags →'}
+      />
 
       {/* Controls */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -317,6 +326,7 @@ export function DirectoryView({
                               <Star className="h-3 w-3 fill-current" style={{ color: e.app.rating! < 4 ? 'var(--hot)' : 'var(--accent)' }} />
                               <span>{e.app.rating!.toFixed(1)}</span>
                               <span className="opacity-55">({formatCompactNumber(e.app.ratingCount)})</span>
+                              <span className="text-[10px] opacity-55">{extractStorefrontCode(e.app.storeUrl) || ''}</span>
                             </span>
                           ) : e.app.hasLookup ? (
                             <span className="font-sans text-[11px]" style={{ color: 'var(--fg-subtle)' }}>

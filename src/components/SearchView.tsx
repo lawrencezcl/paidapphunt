@@ -1,6 +1,7 @@
 import { BookOpen, Globe, Search, SlidersHorizontal, Star, Tag, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { formatCompactNumber } from '../lib/analytics';
+import { formatAppHeadlinePrice, formatLocalPrice } from '../lib/currency';
 import { genreLabel } from '../lib/i18n';
 import {
   loadSearchData,
@@ -266,15 +267,18 @@ export function SearchView({
   };
 
   const renderPrice = (hit: AppHit) => {
-    if (hit.usPrice === 0 && (!hit.localPriceLabel || hit.localPriceLabel === 'Free' || hit.localPriceLabel === '$0.00')) {
+    const headline = formatAppHeadlinePrice(hit.app);
+    const localCur = hit.countryKey ? snapshot.markets[hit.countryKey]?.cur : undefined;
+    const localFmt = hit.localPriceLabel ? formatLocalPrice(hit.localPriceLabel, localCur) : '';
+    if (hit.usPrice === 0 && (!localFmt || localFmt === 'Free' || localFmt === '$0.00')) {
       return <span style={{ color: 'var(--good)' }}>{t.free}</span>;
     }
     const usLabel = hit.usPrice > 0 ? `$${hit.usPrice.toFixed(2)}` : t.free;
-    const showLocal = hit.localPriceLabel && hit.localPriceLabel !== usLabel && hit.localPriceLabel !== hit.app.usFormattedPrice;
+    const showLocal = Boolean(localFmt && localFmt !== usLabel && localFmt !== headline);
     return (
       <div className="flex flex-col items-end leading-tight font-mono-num">
         <span className="font-semibold" style={{ color: 'var(--fg)' }}>
-          {showLocal ? hit.localPriceLabel : usLabel}
+          {showLocal ? localFmt : headline !== '—' ? headline : usLabel}
         </span>
         {showLocal && (
           <span className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>

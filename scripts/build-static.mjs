@@ -1,6 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import {
+  extractStorefrontCode,
+  formatAppHeadlinePrice,
+  formatLocalPrice,
+  ratingSourceLabel,
+} from './lib/currency.mjs';
 
 /**
  * PaidAppHunt v2 — Build-time Static Rendering (SSG)
@@ -130,33 +136,70 @@ const PAGE_CSS = `
   footer.markets a { display: inline-block; margin: 0 14px 8px 0; font-size: 13px; color: #94a3b8; }
   .cta { display: inline-block; margin-top: 20px; background: #0ea5e9; color: #04121f; font-weight: 700; border-radius: 10px; padding: 10px 18px; }
   .cta:hover { background: #38bdf8; text-decoration: none; }
+  .cta-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 18px 0 6px; }
+  .cta-row .cta { margin-top: 0; }
+  .cta.secondary { background: #0f172a; color: #e2e8f0; border: 1px solid #334155; }
+  .cta.secondary:hover { background: #1e293b; text-decoration: none; }
+  .teardown-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    margin: 18px 0; padding: 14px 18px; border-radius: 12px;
+    border: 1px solid #0ea5e9; background: rgba(14, 165, 233, 0.08);
+    color: #f8fafc; text-decoration: none;
+  }
+  .teardown-card:hover { background: rgba(14, 165, 233, 0.14); text-decoration: none; }
+  .teardown-card .td-kicker { color: #38bdf8; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .teardown-card .td-title { font-size: 15px; font-weight: 700; margin-top: 3px; color: #f8fafc; }
+  .teardown-card .td-meta { color: #94a3b8; font-size: 12px; margin-top: 3px; }
+  .teardown-card .td-arrow { color: #38bdf8; font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .td-badge {
+    display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.12);
+    color: #7dd3fc; font-size: 11px; font-weight: 600; vertical-align: middle; white-space: nowrap;
+  }
+  .td-badge:hover { background: rgba(56, 189, 248, 0.22); text-decoration: none; }
+  .app-name-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  .rating .src { color: #94a3b8; font-size: 10px; }
+  .about-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .about-card h2 { margin: 0 0 8px; text-transform: none; letter-spacing: 0; font-size: 17px; color: #f8fafc; }
+  .about-card p, .about-card li { color: #cbd5e1; font-size: 14px; line-height: 1.7; }
+  .about-card ul { margin: 8px 0 0; padding-left: 1.4em; }
+  .notfound-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: 24px 0; }
+  .notfound-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 16px 18px; }
+  .notfound-card h2 { margin: 0 0 10px; font-size: 13px; color: #94a3b8; }
+  .notfound-card ul { list-style: none; padding: 0; margin: 0; }
+  .notfound-card li { margin: 6px 0; font-size: 14px; }
+  header.site { flex-wrap: wrap; gap: 10px; }
+  header.site nav { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  header.site nav a { margin-left: 0; }
+  footer.markets .site-links { margin-top: 16px; padding-top: 14px; border-top: 1px solid #1e293b; display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; }
+  footer.markets .site-links a { margin: 0; color: #cbd5e1; }
 `;
 
-function pageHead({ title, description, canonicalPath, jsonLd, ogImage }) {
-  const canonical = `${SITE_URL}${canonicalPath}`;
+function pageHead({ title, description, canonicalPath, jsonLd, ogImage, robots = 'index,follow', includeCanonical = true, lang = 'en' }) {
+  const canonical = canonicalPath ? `${SITE_URL}${canonicalPath}` : '';
   const ogImg = ogImage || `${SITE_URL}/og-image.png`;
   return `<!doctype html>
-<html lang="en">
+<html lang="${escapeHtml(lang)}">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="robots" content="index,follow" />
+    <meta name="robots" content="${escapeHtml(robots)}" />
     <title>${escapeHtml(title)}</title>
     <meta name="description" content="${escapeHtml(description)}" />
-    <link rel="canonical" href="${escapeHtml(canonical)}" />
+    ${includeCanonical && canonical ? `<link rel="canonical" href="${escapeHtml(canonical)}" />` : ''}
     <meta property="og:site_name" content="PaidAppHunt" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="${escapeHtml(title)}" />
     <meta property="og:description" content="${escapeHtml(description)}" />
-    <meta property="og:url" content="${escapeHtml(canonical)}" />
+    ${includeCanonical && canonical ? `<meta property="og:url" content="${escapeHtml(canonical)}" />` : ''}
     <meta property="og:image" content="${escapeHtml(ogImg)}" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${escapeHtml(title)}" />
     <meta name="twitter:description" content="${escapeHtml(description)}" />
     <meta name="twitter:image" content="${escapeHtml(ogImg)}" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <script type="application/ld+json">${serializeJsonLd(jsonLd)}</script>
+    ${jsonLd ? `<script type="application/ld+json">${serializeJsonLd(jsonLd)}</script>` : ''}
     <style>${PAGE_CSS}</style>
   </head>
   <body>
@@ -165,6 +208,11 @@ function pageHead({ title, description, canonicalPath, jsonLd, ogImage }) {
         <a class="brand" href="/">Paid<span>App</span>Hunt</a>
         <nav>
           <a href="/">Globe</a>
+          <a href="/market/us/">Markets</a>
+          <a href="/category/">Categories</a>
+          <a href="/tag/">Tags</a>
+          <a href="/teardown/">Teardowns</a>
+          <a href="/about/">About</a>
           <a href="/submit">Submit</a>
         </nav>
       </header>`;
@@ -177,10 +225,18 @@ function pageFooter(dataDate, marketLinks) {
   return `<footer class="markets">
       <div class="label">All 40 country hubs</div>
       ${marketList}
+      <div class="site-links">
+        <a href="/">3D 热度地球</a>
+        <a href="/teardown/">深度拆解</a>
+        <a href="/category/">分类榜单</a>
+        <a href="/tag/">场景标签</a>
+        <a href="/submit">提交收录</a>
+        <a href="/about/">关于 / 隐私 / 免责</a>
+      </div>
     </footer>
     <p class="footnote">
-      Data snapshot: ${escapeHtml(dataDate)} · Apple App Store Top Paid / Grossing RSS, refreshed daily at 02:00 UTC.
-      Prices are local-currency storefront list prices; USD equivalents are approximate.
+      Data snapshot: ${escapeHtml(dataDate)} · Apple App Store Top Paid / Grossing RSS &amp; iTunes Lookup API, refreshed daily at 02:00 UTC.
+      Prices show local-currency storefront prefixes; USD equivalents are approximate. Ratings reflect the indicated storefront lookup (typically US).
       PaidAppHunt is an independent market-intelligence project and is not affiliated with Apple Inc. or the app developers listed.
     </p>
     </div>
@@ -240,11 +296,117 @@ for (const [code, market] of marketEntries) {
   }
 }
 
+const NEWSLETTER_ENDPOINT = String(process.env.VITE_NEWSLETTER_ENDPOINT || '').trim();
+
+// Compute US USD Top 20 paid-app median per canonical genreId (PAH-R10)
+function computeMedian(values) {
+  const clean = values.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+  if (clean.length === 0) return null;
+  const mid = Math.floor(clean.length / 2);
+  return clean.length % 2 === 1 ? clean[mid] : Number(((clean[mid - 1] + clean[mid]) / 2).toFixed(2));
+}
+
+const usCategoryMedians = new Map();
+{
+  const usCharts = markets.us?.charts || {};
+  for (const [chartKey, rows] of Object.entries(usCharts)) {
+    if (!chartKey.startsWith('paid:')) continue;
+    const gId = chartKey.slice('paid:'.length);
+    if (!gId || gId === 'all') continue;
+    const usdPrices = (rows || [])
+      .filter((r) => Number(r.r) <= 20 && String(r.cur || '').toUpperCase() === 'USD' && Number(r.usd) > 0)
+      .map((r) => Number(r.usd));
+    const med = computeMedian(usdPrices);
+    if (med !== null && usdPrices.length >= 3) {
+      usCategoryMedians.set(gId, { medianUsd: med, sampleCount: usdPrices.length });
+    }
+  }
+}
+
 const topAppIds = [...paidOccurrences.entries()]
   .filter(([id]) => apps[id])
   .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   .slice(0, TOP_APPS_LIMIT)
   .map(([id]) => id);
+
+// ---------------------------------------------------------------------------
+// Preload teardown metadata (content/teardowns/*.md) so /app/ and /market/
+// pages can emit bidirectional internal links to /teardown/<slug>/ (PAH-R02).
+// ---------------------------------------------------------------------------
+
+const TEARDOWN_CONTENT_DIR = path.resolve('content/teardowns');
+
+const TEARDOWN_GENRE_LABELS = {
+  '6000': '商务', '6001': '天气', '6002': '实用工具', '6003': '旅游', '6004': '体育',
+  '6005': '社交', '6006': '参考', '6007': '效率工具', '6008': '摄影录像', '6009': '新闻',
+  '6010': '导航', '6011': '音乐', '6012': '生活', '6013': '健康健美', '6014': '游戏',
+  '6015': '财务', '6016': '娱乐', '6017': '教育', '6018': '图书', '6020': '医疗',
+  '6023': '美食佳饮', '6024': '购物', '6026': '开发者工具', '6027': '图形与设计',
+};
+
+function teardownGenreLabel(genreId) {
+  const key = String(genreId || '').trim();
+  if (!key) return 'iOS';
+  if (TEARDOWN_GENRE_LABELS[key]) return TEARDOWN_GENRE_LABELS[key];
+  if (/^\d+$/.test(key)) return `分类 ${key}`;
+  return key;
+}
+
+function parseMarkdownFrontMatter(raw) {
+  const text = String(raw || '').replace(/^\uFEFF/, '');
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
+  if (!match) return { data: {}, body: text };
+  const data = {};
+  for (const line of match[1].split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const kv = /^([A-Za-z0-9_-]+)\s*:\s?(.*)$/.exec(line);
+    if (!kv) continue;
+    let value = kv[2].trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
+    ) {
+      value = value.slice(1, -1);
+    }
+    data[kv[1]] = value;
+  }
+  return { data, body: text.slice(match[0].length) };
+}
+
+const teardownPreloaded = (fs.existsSync(TEARDOWN_CONTENT_DIR)
+  ? fs.readdirSync(TEARDOWN_CONTENT_DIR).filter((f) => f.toLowerCase().endsWith('.md')).sort()
+  : []
+).map((file) => {
+  const slug = file.replace(/\.md$/i, '');
+  const { data, body } = parseMarkdownFrontMatter(
+    fs.readFileSync(path.join(TEARDOWN_CONTENT_DIR, file), 'utf8'),
+  );
+  const appId = String(data.app_id || '').replace(/\D/g, '');
+  const linkedApp = appId ? apps[appId] : undefined;
+  const genreId = String(data.genre || (linkedApp ? linkedApp.genreId : '') || '').trim();
+  const realWordCount = String(body || '').replace(/\s+/g, '').length;
+  return {
+    slug,
+    title: data.title || slug,
+    appId,
+    appName: data.app_name || (linkedApp ? linkedApp.name : '') || '付费 App',
+    developer: data.developer || (linkedApp ? linkedApp.developer : '') || '',
+    genreId,
+    genreLabel: teardownGenreLabel(genreId),
+    date: data.date || dataDate,
+    summary: data.summary || '',
+    wordCount: realWordCount || Number(data.word_count) || 0,
+    icon: linkedApp && linkedApp.icon ? linkedApp.icon : '',
+    rawBody: body,
+  };
+}).sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
+
+const teardownByAppId = new Map();
+for (const doc of teardownPreloaded) {
+  if (doc.appId && !teardownByAppId.has(doc.appId)) {
+    teardownByAppId.set(doc.appId, doc);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Market pages: /market/<cc>
@@ -277,13 +439,19 @@ for (const [code, market] of marketEntries) {
       const name = app ? app.name : `App ${row.id}`;
       const developer = app ? app.developer : '';
       const icon = app && app.icon ? `<img src="${escapeHtml(app.icon)}" alt="" loading="lazy" />` : '';
-      const rating = app && app.rating
-        ? `${app.rating.toFixed(1)}★ <span class="count">${Intl.NumberFormat('en').format(app.ratingCount || 0)}</span>`
+      const td = teardownByAppId.get(String(row.id));
+      const tdBadge = td
+        ? `<a class="td-badge" href="/teardown/${td.slug}/">拆解 ↗</a>`
+        : '';
+      const sfCode = extractStorefrontCode(app?.storeUrl);
+      const rating = app && app.rating && app.ratingCount
+        ? `${app.rating.toFixed(1)}★ <span class="count">${Intl.NumberFormat('en').format(app.ratingCount)}</span> <span class="src">${escapeHtml(sfCode ? `${sfCode}` : 'Store')}</span>`
         : '—';
+      const priceLabel = formatLocalPrice(row.p, row.cur || currency);
       return `        <tr>
           <td class="rank">#${row.r}</td>
-          <td><div class="app-cell">${icon}<div><a href="/app/${row.id}/">${escapeHtml(name)}</a><div class="dev">${escapeHtml(developer)}</div></div></div></td>
-          <td class="price">${escapeHtml(row.p ?? '—')}</td>
+          <td><div class="app-cell">${icon}<div><div class="app-name-row"><a href="/app/${row.id}/">${escapeHtml(name)}</a>${tdBadge}</div><div class="dev">${escapeHtml(developer)}</div></div></div></td>
+          <td class="price">${escapeHtml(priceLabel)}</td>
           <td class="rating">${rating}</td>
           <td>${rankDeltaLabel(row.d)}</td>
         </tr>`;
@@ -339,7 +507,7 @@ for (const [code, market] of marketEntries) {
       <p class="meta-line">Data updated ${escapeHtml(dataDate)} · rank delta vs. previous day</p>
       <table>
         <thead>
-          <tr><th>Rank</th><th>App</th><th>Price</th><th>Rating</th><th>Δ Rank</th></tr>
+          <tr><th>Rank</th><th>App</th><th>Price</th><th>Rating (source)</th><th>Δ Rank</th></tr>
         </thead>
         <tbody>
 ${rowsHtml}
@@ -392,22 +560,52 @@ for (const appId of topAppIds) {
   const usPrices = [...footprint.values()].map((f) => Number(f.usd)).filter((n) => Number.isFinite(n) && n > 0);
   const minUsd = usPrices.length ? Math.min(...usPrices) : null;
   const maxUsd = usPrices.length ? Math.max(...usPrices) : null;
+  const headlinePrice = formatAppHeadlinePrice(app);
   const priceRangeLabel =
     minUsd !== null && maxUsd !== null && minUsd !== maxUsd
       ? `~$${minUsd.toFixed(2)} – $${maxUsd.toFixed(2)}`
-      : app.usFormattedPrice || (minUsd !== null ? `~$${minUsd.toFixed(2)}` : '—');
+      : headlinePrice || (minUsd !== null ? `~$${minUsd.toFixed(2)}` : '—');
+  const ratingSrc = ratingSourceLabel(app.storeUrl, 'en');
+  const storeHref = appStoreLink(appId);
+  const td = teardownByAppId.get(appId);
+  const teardownCardHtml = td
+    ? `      <a class="teardown-card" href="/teardown/${td.slug}/">
+        <div>
+          <div class="td-kicker">深度拆解 · 简体中文长文</div>
+          <div class="td-title">${escapeHtml(td.title)}</div>
+          <div class="td-meta">阅读约 ${Intl.NumberFormat('en').format(td.wordCount)} 字深度拆解 · ${escapeHtml(td.date)} 发布</div>
+        </div>
+        <span class="td-arrow">立即阅读 →</span>
+      </a>`
+    : '';
 
   const description = appDescription(app, footprint, occurrenceCount);
   const title = clampText(`${app.name} — Paid iOS App · Price & ${countryCount}-Country Footprint · PaidAppHunt`, 60);
+
+  // Category Top 20 Median comparison (US USD only — PAH-R10)
+  const storeIsUs = !app.storeUrl || /apps\.apple\.com\/us\/app\//i.test(app.storeUrl);
+  const genreMedianInfo = storeIsUs && Number(app.usPrice) > 0 ? usCategoryMedians.get(String(app.genreId || '')) : null;
+  let medianCompareHtml = '';
+  if (genreMedianInfo && genreMedianInfo.medianUsd > 0) {
+    const diffPct = Math.round(((Number(app.usPrice) - genreMedianInfo.medianUsd) / genreMedianInfo.medianUsd) * 100);
+    const diffText =
+      diffPct === 0
+        ? 'at median'
+        : diffPct > 0
+          ? `+${diffPct}% above median`
+          : `${Math.abs(diffPct)}% below median`;
+    medianCompareHtml = `      <p class="meta-line">Category Top 20 median (US USD, n=${genreMedianInfo.sampleCount}): <strong>$${genreMedianInfo.medianUsd.toFixed(2)}</strong> · This app: <strong>$${Number(app.usPrice).toFixed(2)}</strong> (${escapeHtml(diffText)})</p>`;
+  }
 
   const footprintRows = [...footprint.entries()]
     .sort((a, b) => a[1].rank - b[1].rank)
     .map(([code, f]) => {
       const m = markets[code];
+      const formatted = formatLocalPrice(f.price, f.cur || m?.cur);
       return `        <tr>
           <td><a href="/market/${code}/">${escapeHtml(m ? m.en : code)}</a></td>
           <td class="rank">#${f.rank}</td>
-          <td class="price">${escapeHtml(f.price ?? '—')}</td>
+          <td class="price">${escapeHtml(formatted)}</td>
         </tr>`;
     })
     .join('\n');
@@ -475,19 +673,25 @@ for (const appId of topAppIds) {
           <p class="subtitle">${escapeHtml(app.developer)} · ${escapeHtml(app.genreName || 'iOS app')} · Paid (upfront)</p>
         </div>
       </div>
+      <div class="cta-row">
+        <a class="cta" href="${escapeHtml(storeHref)}" target="_blank" rel="noopener noreferrer">Open in App Store ↗</a>
+        ${td ? `<a class="cta secondary" href="/teardown/${td.slug}/">阅读约 ${Intl.NumberFormat('en').format(td.wordCount)} 字深度拆解 →</a>` : ''}
+      </div>
+${teardownCardHtml}
       <ul class="chips">
         <li>${occurrenceCount} chart appearances</li>
         <li>${countryCount} / 40 countries</li>
-        ${app.rating ? `<li>★ ${app.rating.toFixed(1)} (${Intl.NumberFormat('en').format(app.ratingCount || 0)} ratings)</li>` : ''}
+        ${app.rating && app.ratingCount ? `<li>★ ${app.rating.toFixed(1)} (${Intl.NumberFormat('en').format(app.ratingCount)} ${escapeHtml(ratingSrc)})</li>` : ''}
         ${app.version ? `<li>v${escapeHtml(app.version)}</li>` : ''}
         ${app.updatedDate ? `<li>updated ${escapeHtml(app.updatedDate)}</li>` : ''}
       </ul>
       <div class="facts">
         <div class="fact"><div class="k">Price range (USD est.)</div><div class="v">${escapeHtml(priceRangeLabel)}</div></div>
-        <div class="fact"><div class="k">US price</div><div class="v">${escapeHtml(app.usFormattedPrice || '—')}</div></div>
+        <div class="fact"><div class="k">${escapeHtml(extractStorefrontCode(app.storeUrl) === 'US' || !extractStorefrontCode(app.storeUrl) ? 'US price' : `${extractStorefrontCode(app.storeUrl)} price`)}</div><div class="v">${escapeHtml(headlinePrice)}</div></div>
         <div class="fact"><div class="k">Country footprint</div><div class="v">${countryCount} / 40</div></div>
         <div class="fact"><div class="k">Released</div><div class="v">${escapeHtml(app.releaseDate || '—')}</div></div>
       </div>
+${medianCompareHtml}
       <h2>About this app</h2>
       <p>${escapeHtml(description)}</p>
       <h2>Country footprint (best paid-chart rank)</h2>
@@ -587,8 +791,11 @@ for (const genre of CATEGORY_GENRES_SSG) {
       const name = app ? app.name : `App ${rec.id}`;
       const developer = app ? app.developer : '';
       const icon = app && app.icon ? `<img src="${escapeHtml(app.icon)}" alt="" loading="lazy" />` : '';
-      const rating = app && app.rating
-        ? `${app.rating.toFixed(1)}★ <span class="count">${Intl.NumberFormat('en').format(app.ratingCount || 0)}</span>`
+      const td = teardownByAppId.get(rec.id);
+      const tdBadge = td ? `<a class="td-badge" href="/teardown/${td.slug}/">拆解 ↗</a>` : '';
+      const sfCode = extractStorefrontCode(app?.storeUrl);
+      const rating = app && app.rating && app.ratingCount
+        ? `${app.rating.toFixed(1)}★ <span class="count">${Intl.NumberFormat('en').format(app.ratingCount)}</span> <span class="src">${escapeHtml(sfCode || 'Store')}</span>`
         : '—';
       const usdRange =
         rec.minUsd !== null && rec.maxUsd !== null
@@ -598,7 +805,7 @@ for (const genre of CATEGORY_GENRES_SSG) {
           : '—';
       return `        <tr>
           <td class="rank">${i + 1}</td>
-          <td><div class="app-cell">${icon}<div><a href="/app/${rec.id}/">${escapeHtml(name)}</a><div class="dev">${escapeHtml(developer)}</div></div></div></td>
+          <td><div class="app-cell">${icon}<div><div class="app-name-row"><a href="/app/${rec.id}/">${escapeHtml(name)}</a>${tdBadge}</div><div class="dev">${escapeHtml(developer)}</div></div></div></td>
           <td>${rec.countryCount} / 40</td>
           <td class="price">${usdRange}</td>
           <td class="rating">${rating}</td>
@@ -753,52 +960,8 @@ console.log(
 
 // ---------------------------------------------------------------------------
 // Teardown long-form articles: /teardown/<slug>/  (content/teardowns/*.md)
-//
-// Chinese 万字级 teardown hub for indie devs. Each article is a markdown file
-// with YAML front matter (title / app_id / app_name / developer / genre /
-// date / summary / word_count). Zero-dependency front-matter parser + minimal
-// markdown→HTML renderer; article bodies may be replaced by the writing
-// pipeline at any length — the renderer handles arbitrary lengths.
+// Front-matter and metadata were preloaded above into `teardownPreloaded`.
 // ---------------------------------------------------------------------------
-
-const TEARDOWN_CONTENT_DIR = path.resolve('content/teardowns');
-
-const TEARDOWN_GENRE_LABELS = {
-  '6000': '商务', '6001': '天气', '6002': '实用工具', '6003': '旅游', '6004': '体育',
-  '6005': '社交', '6006': '参考', '6007': '效率工具', '6008': '摄影录像', '6009': '新闻',
-  '6010': '导航', '6011': '音乐', '6012': '生活', '6013': '健康健美', '6014': '游戏',
-  '6015': '财务', '6016': '娱乐', '6017': '教育', '6018': '图书', '6020': '医疗',
-  '6023': '美食佳饮', '6024': '购物', '6026': '开发者工具', '6027': '图形与设计',
-};
-
-function teardownGenreLabel(genreId) {
-  const key = String(genreId || '').trim();
-  if (!key) return 'iOS';
-  if (TEARDOWN_GENRE_LABELS[key]) return TEARDOWN_GENRE_LABELS[key];
-  if (/^\d+$/.test(key)) return `分类 ${key}`;
-  return key;
-}
-
-function parseMarkdownFrontMatter(raw) {
-  const text = String(raw || '').replace(/^\uFEFF/, '');
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
-  if (!match) return { data: {}, body: text };
-  const data = {};
-  for (const line of match[1].split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const kv = /^([A-Za-z0-9_-]+)\s*:\s?(.*)$/.exec(line);
-    if (!kv) continue;
-    let value = kv[2].trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
-      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
-    ) {
-      value = value.slice(1, -1);
-    }
-    data[kv[1]] = value;
-  }
-  return { data, body: text.slice(match[0].length) };
-}
 
 function sanitizeMarkdownUrl(rawEscapedUrl) {
   const url = String(rawEscapedUrl || '').trim();
@@ -937,35 +1100,101 @@ function renderMarkdownBody(body) {
   return out.join('\n');
 }
 
-const teardownFiles = fs.existsSync(TEARDOWN_CONTENT_DIR)
-  ? fs.readdirSync(TEARDOWN_CONTENT_DIR).filter((f) => f.toLowerCase().endsWith('.md')).sort()
-  : [];
+function stripHtmlTags(raw) {
+  return String(raw || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+}
 
-const teardownDocs = teardownFiles
-  .map((file) => {
-    const slug = file.replace(/\.md$/i, '');
-    const { data, body } = parseMarkdownFrontMatter(
-      fs.readFileSync(path.join(TEARDOWN_CONTENT_DIR, file), 'utf8'),
-    );
-    const appId = String(data.app_id || '').replace(/\D/g, '');
-    const linkedApp = appId ? apps[appId] : undefined;
-    const genreId = String(data.genre || (linkedApp ? linkedApp.genreId : '') || '').trim();
-    return {
-      slug,
-      title: data.title || slug,
-      appId,
-      appName: data.app_name || (linkedApp ? linkedApp.name : '') || '付费 App',
-      developer: data.developer || (linkedApp ? linkedApp.developer : '') || '',
-      genreId,
-      genreLabel: teardownGenreLabel(genreId),
-      date: data.date || dataDate,
-      summary: data.summary || '',
-      wordCount: Number(data.word_count) || String(body || '').replace(/\s+/g, '').length,
-      icon: linkedApp && linkedApp.icon ? linkedApp.icon : '',
-      bodyHtml: renderMarkdownBody(body),
-    };
-  })
-  .sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
+function addHeadingIdsAndToc(html) {
+  const toc = [];
+  let idx = 0;
+  const withIds = String(html || '').replace(/<h2>([\s\S]*?)<\/h2>/g, (full, inner) => {
+    idx += 1;
+    const id = `sec-${idx}`;
+    const label = stripHtmlTags(inner);
+    if (label) toc.push({ id, label });
+    return `<h2 id="${id}">${inner}</h2>`;
+  });
+  return { html: withIds, toc };
+}
+
+function extractTakeawayLessons(rawBody, summary) {
+  const lines = String(rawBody || '').split(/\r?\n/);
+  const inLessonSection = [];
+  let capturing = false;
+  for (const line of lines) {
+    if (/^##\s+/.test(line)) {
+      if (/可复制|可借鉴|经验|操作手册|清单/.test(line)) {
+        capturing = true;
+        continue;
+      }
+      if (capturing) break;
+    }
+    if (capturing) {
+      const trimmed = line.trim();
+      const boldLead = /^\*\*\s*\d+[.、]\s*([^*\n]+?)(?:[。！!？?]\s*)?\*\*/.exec(trimmed);
+      const numBold = /^\d+[.、]\s+\*\*([^*]+)\*\*/.exec(trimmed);
+      const bulletBold = /^[-*]\s+\*\*([^*]+)\*\*/.exec(trimmed);
+      const numPlain = /^\d+[.、]\s+([^（(。；\n]{8,56})/.exec(trimmed);
+      const raw = boldLead?.[1] || numBold?.[1] || bulletBold?.[1] || numPlain?.[1];
+      if (raw) {
+        const clean = raw.trim().replace(/[。！!：:]+$/, '');
+        if (clean.length >= 6 && !inLessonSection.includes(clean)) {
+          inLessonSection.push(clean);
+        }
+      }
+    }
+  }
+  const picks = inLessonSection.slice(0, 3);
+  if (picks.length >= 3) return picks;
+
+  // Fallback: concise sentences split from frontmatter summary
+  const clauses = String(summary || '')
+    .split(/[。；]/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 10);
+  while (picks.length < 3 && clauses.length > 0) {
+    const next = clauses.shift();
+    if (!picks.includes(next)) picks.push(clampText(next, 64));
+  }
+  return picks.length > 0 ? picks.slice(0, 3) : ['专注买断定价，保持极低边际成本', '深度绑定系统能力与自然搜索口碑', '跨 40 国验证本地化定价弹性'];
+}
+
+function buildQuickRead(doc, rawBody) {
+  const app = doc.appId ? apps[doc.appId] : undefined;
+  const fp = doc.appId ? appFootprint.get(doc.appId) : undefined;
+  const occ = doc.appId ? (paidOccurrences.get(doc.appId) || 0) : 0;
+  const countryCount = fp ? fp.size : 0;
+  const headline = app ? formatAppHeadlinePrice(app) : '买断制';
+  const twEntry = fp ? fp.get('tw') : undefined;
+  const jpEntry = fp ? fp.get('jp') : undefined;
+  const localParts = [];
+  if (twEntry) localParts.push(`台区 ${formatLocalPrice(twEntry.price, twEntry.cur || 'TWD')}`);
+  if (jpEntry) localParts.push(`日区 ${formatLocalPrice(jpEntry.price, jpEntry.cur || 'JPY')}`);
+  const pricing = localParts.length > 0
+    ? `${headline} 买断（美区基准；${localParts.join('、')}）`
+    : `${headline} 一次性买断`;
+
+  const firstSentence = String(doc.summary || '').split('。')[0] || `${doc.appName} 的核心护城河与增长结构`;
+  const moat = clampText(firstSentence, 96);
+  const lessons = extractTakeawayLessons(rawBody, doc.summary);
+  const ratingText = app && app.rating && app.ratingCount
+    ? `${app.rating.toFixed(1)}★（${Intl.NumberFormat('en').format(app.ratingCount)} ${ratingSourceLabel(app.storeUrl, 'zh')}）`
+    : '详见商店元数据';
+  const dataScope = `${dataDate} 快照 · 覆盖 ${countryCount}/40 国（总榜+主分类榜共 ${occ} 次现身）· ${ratingText}`;
+  return { pricing, moat, lessons, dataScope };
+}
+
+const teardownDocs = teardownPreloaded.map(({ rawBody, ...meta }) => {
+  const rendered = renderMarkdownBody(rawBody);
+  const { html, toc } = addHeadingIdsAndToc(rendered);
+  const quickRead = buildQuickRead(meta, rawBody);
+  return {
+    ...meta,
+    bodyHtml: html,
+    toc,
+    quickRead,
+  };
+});
 
 // Emit in-SPA teardown JSON payloads (pre-rendered safe HTML — 0 KB runtime markdown parser)
 const TEARDOWN_DATA_DIR = path.join(DIST_DIR, 'data', 'teardowns');
@@ -1001,6 +1230,8 @@ for (const doc of teardownDocs) {
       date: doc.date,
       summary: doc.summary,
       wordCount: doc.wordCount,
+      toc: doc.toc,
+      quickRead: doc.quickRead,
       html: doc.bodyHtml,
     }),
     'utf8',
@@ -1008,11 +1239,17 @@ for (const doc of teardownDocs) {
 }
 
 const TEARDOWN_ARTICLE_CSS = `
-  article.teardown { max-width: 760px; }
+  html { scroll-behavior: smooth; }
+  .wrap { max-width: 1080px; }
+  .td-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-items: start; }
+  @media (min-width: 980px) {
+    .td-layout { grid-template-columns: minmax(0, 1fr) 230px; }
+  }
+  article.teardown { min-width: 0; max-width: 780px; }
   article.teardown h1 { font-size: 29px; line-height: 1.4; }
   article.teardown .prose { font-size: 17px; line-height: 1.75; color: #cbd5e1; margin-top: 28px; }
   article.teardown .prose p { margin: 1.2em 0; }
-  article.teardown .prose h2 { text-transform: none; letter-spacing: 0; font-size: 23px; line-height: 1.45; margin: 52px 0 14px; color: #f1f5f9; }
+  article.teardown .prose h2 { text-transform: none; letter-spacing: 0; font-size: 23px; line-height: 1.45; margin: 52px 0 14px; color: #f1f5f9; scroll-margin-top: 20px; }
   article.teardown .prose h3 { text-transform: none; letter-spacing: 0; font-size: 19px; margin: 36px 0 10px; color: #f1f5f9; }
   article.teardown .prose h4, article.teardown .prose h5, article.teardown .prose h6 { text-transform: none; letter-spacing: 0; font-size: 17px; margin: 28px 0 8px; color: #f1f5f9; }
   article.teardown .prose ul, article.teardown .prose ol { margin: 1.2em 0; padding-left: 1.7em; }
@@ -1023,8 +1260,39 @@ const TEARDOWN_ARTICLE_CSS = `
   article.teardown .prose code { background: #0f172a; border: 1px solid #1e293b; border-radius: 6px; padding: 1px 6px; font-size: .9em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   article.teardown .prose pre { background: #0f172a; border: 1px solid #1e293b; border-radius: 10px; padding: 14px 16px; overflow-x: auto; line-height: 1.6; margin: 1.5em 0; }
   article.teardown .prose pre code { background: none; border: none; padding: 0; font-size: .92em; }
-  article.teardown .prose table { margin: 1.6em 0; }
+  article.teardown .prose table { margin: 1.6em 0; display: block; overflow-x: auto; }
   article.teardown .prose hr { border: 0; border-top: 1px solid #1e293b; margin: 40px 0; }
+  .qr-card { margin: 20px 0; padding: 16px 18px; border-radius: 14px; border: 1px solid rgba(56, 189, 248, 0.35); background: rgba(15, 23, 42, 0.9); }
+  .qr-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .qr-badge { color: #38bdf8; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .qr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .qr-actions a { font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 8px; border: 1px solid #334155; color: #f8fafc; background: #1e293b; }
+  .qr-actions a.primary { background: #0ea5e9; border-color: #0ea5e9; color: #04121f; }
+  .qr-actions a:hover { text-decoration: none; opacity: .9; }
+  .qr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .qr-cell { background: #0b1220; border: 1px solid #1e293b; border-radius: 10px; padding: 11px 13px; font-size: 13px; line-height: 1.55; }
+  .qr-cell .k { color: #f8fafc; font-weight: 700; margin-bottom: 4px; font-size: 12px; }
+  .qr-cell .v { color: #cbd5e1; margin: 0; }
+  .qr-cell ul { margin: 4px 0 0; padding-left: 1.3em; color: #cbd5e1; }
+  .toc-mobile { display: block; margin: 16px 0; border: 1px solid #1e293b; border-radius: 10px; background: #0f172a; padding: 10px 14px; font-size: 13px; }
+  .toc-mobile summary { cursor: pointer; font-weight: 700; color: #f1f5f9; }
+  .toc-mobile ul { list-style: none; padding: 0; margin: 8px 0 0; }
+  .toc-mobile li { margin: 6px 0; }
+  .toc-sidebar { display: none; }
+  @media (min-width: 980px) {
+    .toc-mobile { display: none; }
+    .toc-sidebar { display: block; position: sticky; top: 20px; border: 1px solid #1e293b; border-radius: 12px; background: #0f172a; padding: 14px 16px; font-size: 13px; }
+    .toc-sidebar .toc-title { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #64748b; font-weight: 700; margin-bottom: 10px; }
+    .toc-sidebar a { display: block; color: #94a3b8; padding: 4px 0 4px 8px; border-left: 2px solid transparent; line-height: 1.45; }
+    .toc-sidebar a.active { color: #38bdf8; border-left-color: #38bdf8; font-weight: 600; }
+    .toc-sidebar a:hover { color: #f1f5f9; text-decoration: none; }
+  }
+  .nl-box { margin: 36px 0 12px; padding: 18px; border: 1px solid #1e293b; border-radius: 12px; background: #0f172a; }
+  .nl-box .nl-label { font-size: 13px; font-weight: 700; color: #f1f5f9; margin-bottom: 10px; }
+  .nl-box .nl-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .nl-box input[type="email"] { flex: 1; min-width: 200px; padding: 8px 12px; border-radius: 8px; border: 1px solid #334155; background: #0b1220; color: #f8fafc; font-size: 13px; }
+  .nl-box button { padding: 8px 16px; border-radius: 8px; border: 0; background: #fbbf24; color: #090d17; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .nl-box .nl-msg { margin: 8px 0 0; font-size: 12px; color: #94a3b8; }
   article.teardown ul.rel { list-style: none; padding: 0; margin: 10px 0 0; }
   article.teardown ul.rel li { padding: 11px 0; border-bottom: 1px solid #172033; }
   article.teardown ul.rel li:last-child { border-bottom: none; }
@@ -1052,8 +1320,88 @@ for (const doc of teardownDocs) {
 
   const iconImg = doc.icon ? `<img src="${escapeHtml(doc.icon)}" alt="${escapeHtml(doc.appName)} icon" />` : '';
   const globeCta = doc.appId
-    ? `      <a class="cta" href="/app/${doc.appId}/">在 40 国 3D 地球上查看 ${escapeHtml(doc.appName)} 的国家足迹 →</a>`
+    ? `      <div class="cta-row">
+        <a class="cta" href="/app/${doc.appId}/">查看榜单/元数据 →</a>
+        <a class="cta secondary" href="${escapeHtml(appStoreLink(doc.appId))}" target="_blank" rel="noopener noreferrer">Open in App Store ↗</a>
+      </div>`
     : '';
+
+  const qrCardHtml = `      <section class="qr-card" aria-label="3 分钟速读卡">
+        <div class="qr-head">
+          <span class="qr-badge">3 分钟速读卡</span>
+          <div class="qr-actions">
+            ${doc.appId ? `<a class="primary" href="${escapeHtml(appStoreLink(doc.appId))}" target="_blank" rel="noopener noreferrer">Open in App Store ↗</a>` : ''}
+            ${doc.appId ? `<a href="/app/${doc.appId}/">查看榜单/元数据 →</a>` : ''}
+          </div>
+        </div>
+        <div class="qr-grid">
+          <div class="qr-cell"><div class="k">定价策略</div><p class="v">${escapeHtml(doc.quickRead.pricing)}</p></div>
+          <div class="qr-cell"><div class="k">核心打法 / 护城河</div><p class="v">${escapeHtml(doc.quickRead.moat)}</p></div>
+          <div class="qr-cell"><div class="k">3 条可抄经验</div><ul>${doc.quickRead.lessons.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>
+          <div class="qr-cell"><div class="k">数据口径与抓取时间</div><p class="v">${escapeHtml(doc.quickRead.dataScope)}</p></div>
+        </div>
+      </section>`;
+
+  const tocMobileHtml = doc.toc.length
+    ? `      <details class="toc-mobile">
+        <summary>文章目录（${doc.toc.length} 节）</summary>
+        <ul>${doc.toc.map((t) => `<li><a href="#${t.id}">${escapeHtml(t.label)}</a></li>`).join('')}</ul>
+      </details>`
+    : '';
+
+  const tocSidebarHtml = doc.toc.length
+    ? `    <aside class="toc-sidebar" aria-label="文章目录">
+      <div class="toc-title">目录</div>
+      <nav>${doc.toc.map((t) => `<a href="#${t.id}">${escapeHtml(t.label)}</a>`).join('')}</nav>
+    </aside>`
+    : '';
+
+  const newsletterHtml = `      <form class="nl-box" data-endpoint="${escapeHtml(NEWSLETTER_ENDPOINT)}" novalidate>
+        <div class="nl-label">每周一发 1 封《本周 3 个值得抄的付费 App 异动》</div>
+        <div class="nl-row">
+          <input type="text" name="website" tabindex="-1" autocomplete="off" style="display:none" aria-hidden="true" />
+          <input type="email" name="email" placeholder="you@example.com" required />
+          <button type="submit">订阅</button>
+        </div>
+        <p class="nl-msg" role="status"></p>
+      </form>
+      <script>
+      (function(){
+        var links = document.querySelectorAll('.toc-sidebar a');
+        var heads = Array.prototype.map.call(links, function(a){ return document.getElementById(a.getAttribute('href').slice(1)); }).filter(Boolean);
+        if ('IntersectionObserver' in window && heads.length) {
+          var obs = new IntersectionObserver(function(entries){
+            entries.forEach(function(en){
+              if (en.isIntersecting) {
+                links.forEach(function(a){ a.classList.toggle('active', a.getAttribute('href') === '#' + en.target.id); });
+              }
+            });
+          }, { rootMargin: '-15% 0px -70% 0px' });
+          heads.forEach(function(h){ obs.observe(h); });
+        }
+        var form = document.querySelector('.nl-box');
+        if (form) {
+          form.addEventListener('submit', function(e){
+            e.preventDefault();
+            var hp = form.querySelector('input[name="website"]').value.trim();
+            var msg = form.querySelector('.nl-msg');
+            if (hp) { msg.textContent = '已收到请求。'; return; }
+            var email = form.querySelector('input[name="email"]').value.trim();
+            if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) { msg.textContent = '请输入有效的邮箱地址。'; return; }
+            var ep = (form.getAttribute('data-endpoint') || '').trim();
+            if (ep) {
+              msg.textContent = '提交中…';
+              fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, source: 'teardown_${escapeHtml(doc.slug)}' }) })
+                .then(function(r){ msg.textContent = r.ok ? '订阅成功，周一见！' : '提交暂时失败，可发邮件至 submit@paidapphunt.icu。'; })
+                .catch(function(){ msg.textContent = '提交暂时失败，可发邮件至 submit@paidapphunt.icu。'; });
+            } else {
+              msg.textContent = '当前未接入自动订阅接口，正在打开邮件客户端完成发送（绝不伪造已入库）。';
+              window.location.href = 'mailto:submit@paidapphunt.icu?subject=' + encodeURIComponent('订阅周报：《本周 3 个值得抄的付费 App 异动》') + '&body=' + encodeURIComponent('请将此邮箱加入周报列表：\\n' + email);
+            }
+          });
+        }
+      })();
+      </script>`;
 
   const title = clampText(`${doc.title} · 付费 App 深度拆解 · PaidAppHunt`, 68);
   const description = clampText(
@@ -1108,27 +1456,33 @@ for (const doc of teardownDocs) {
     ],
   };
 
-  const html = `${pageHead({ title, description, canonicalPath, jsonLd, ogImage: doc.icon || undefined })}
+  const html = `${pageHead({ title, description, canonicalPath, jsonLd, ogImage: doc.icon || undefined, lang: 'zh-CN' })}
     <style>${TEARDOWN_ARTICLE_CSS}</style>
-    <article class="teardown">
-      <div class="hero">
-        ${iconImg}
-        <div>
-          <h1>${escapeHtml(doc.title)}</h1>
-          <p class="subtitle">${escapeHtml(doc.developer)} · ${escapeHtml(doc.genreLabel)} · ${escapeHtml(doc.date)} 发布 · 约 ${wordCountLabel}</p>
+    <div class="td-layout">
+      <article class="teardown">
+        <div class="hero">
+          ${iconImg}
+          <div>
+            <h1>${escapeHtml(doc.title)}</h1>
+            <p class="subtitle">${escapeHtml(doc.developer)} · ${escapeHtml(doc.genreLabel)} · ${escapeHtml(doc.date)} 发布 · 约 ${wordCountLabel}</p>
+          </div>
         </div>
-      </div>
-      <ul class="chips">
-        <li><a href="/teardown/">付费 App 深度拆解</a></li>
-        ${doc.appId ? `<li><a href="/app/${doc.appId}/">${escapeHtml(doc.appName)} 数据档案</a></li>` : ''}
-        ${doc.appId ? `<li><a href="${escapeHtml(appStoreLink(doc.appId))}" rel="noopener nofollow">App Store 页面</a></li>` : ''}
-      </ul>
-      <div class="prose">
+        <ul class="chips">
+          <li><a href="/teardown/">付费 App 深度拆解</a></li>
+          ${doc.appId ? `<li><a href="/app/${doc.appId}/">${escapeHtml(doc.appName)} 数据档案</a></li>` : ''}
+          ${doc.appId ? `<li><a href="${escapeHtml(appStoreLink(doc.appId))}" target="_blank" rel="noopener noreferrer">Open in App Store ↗</a></li>` : ''}
+        </ul>
+${qrCardHtml}
+${tocMobileHtml}
+        <div class="prose">
 ${doc.bodyHtml}
-      </div>
+        </div>
 ${globeCta}
+${newsletterHtml}
 ${relatedHtml}
-    </article>
+      </article>
+${tocSidebarHtml}
+    </div>
 ${pageFooter(dataDate, marketLinks)}`;
 
   const dir = path.join(DIST_DIR, 'teardown', doc.slug);
@@ -1359,19 +1713,22 @@ if (!fs.existsSync(TAGS_FILE)) {
         const icon = app && app.icon ? `<img src="${escapeHtml(app.icon)}" alt="" loading="lazy" />` : '';
         const appHref = topAppSet.has(rec.id) ? `/app/${rec.id}/` : app?.storeUrl || appStoreLink(rec.id);
         const relAttr = topAppSet.has(rec.id) ? '' : ' rel="noopener nofollow"';
+        const td = teardownByAppId.get(rec.id);
+        const tdBadge = td ? `<a class="td-badge" href="/teardown/${td.slug}/">拆解 ↗</a>` : '';
+        const sfCode = extractStorefrontCode(app?.storeUrl);
         const rating =
-          app && app.rating
-            ? `${app.rating.toFixed(1)}★ <span class="count">${Intl.NumberFormat('en').format(app.ratingCount || 0)}</span>`
+          app && app.rating && app.ratingCount
+            ? `${app.rating.toFixed(1)}★ <span class="count">${Intl.NumberFormat('en').format(app.ratingCount)}</span> <span class="src">${escapeHtml(sfCode || 'Store')}</span>`
             : '—';
         const usdLabel =
           rec.minUsd !== null && rec.maxUsd !== null
             ? rec.minUsd === rec.maxUsd
               ? `~$${rec.minUsd.toFixed(2)}`
               : `~$${rec.minUsd.toFixed(2)}–${rec.maxUsd.toFixed(2)}`
-            : app?.usFormattedPrice || '—';
+            : app ? formatAppHeadlinePrice(app) : '—';
         return `        <tr>
           <td class="rank">${i + 1}</td>
-          <td><div class="app-cell">${icon}<div><a href="${escapeHtml(appHref)}"${relAttr}>${escapeHtml(name)}</a><div class="dev">${escapeHtml(developer)}</div></div></div></td>
+          <td><div class="app-cell">${icon}<div><div class="app-name-row"><a href="${escapeHtml(appHref)}"${relAttr}>${escapeHtml(name)}</a>${tdBadge}</div><div class="dev">${escapeHtml(developer)}</div></div></div></td>
           <td>${rec.countryCount} / 40</td>
           <td class="price">${escapeHtml(usdLabel)}</td>
           <td class="rating">${rating}</td>
@@ -1552,6 +1909,142 @@ console.log(
 );
 
 // ---------------------------------------------------------------------------
+// About / Privacy / Disclaimer trust page: /about/ (PAH-R04)
+// ---------------------------------------------------------------------------
+
+{
+  const canonicalPath = '/about/';
+  const title = '关于 PaidAppHunt · 数据来源、隐私说明与免责声明';
+  const description = 'PaidAppHunt 站点定位、Apple App Store 公开数据来源说明、本地存储隐私政策、退款规则与联系邮箱 submit@paidapphunt.icu。';
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'AboutPage',
+        name: title,
+        url: `${SITE_URL}${canonicalPath}`,
+        description,
+        inLanguage: 'zh-CN',
+        dateModified: dataDate,
+        isPartOf: { '@type': 'WebSite', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: '关于 / 隐私 / 免责', item: `${SITE_URL}${canonicalPath}` },
+        ],
+      },
+    ],
+  };
+  const aboutHtml = `${pageHead({ title, description, canonicalPath, jsonLd, lang: 'zh-CN' })}
+      <h1>关于 PaidAppHunt</h1>
+      <p class="subtitle">面向独立开发者与产品研究者的全球付费 App 榜单观察与逆向拆解站（中英双语数据 + 中文万字拆解）。</p>
+      <p class="meta-line">最近更新：${escapeHtml(dataDate)} · 联系邮箱：<a href="mailto:submit@paidapphunt.icu">submit@paidapphunt.icu</a></p>
+
+      <section class="about-card">
+        <h2>1. 站点定位</h2>
+        <p>PaidAppHunt 每日追踪全球 40 个国家/地区的 Apple App Store 买断付费榜（Top Paid）、内购畅销榜（Top Grossing）与细分分类榜，帮独立开发者快速回答三个问题：哪些付费 App 正在被真金白银持续购买？不同市场定价差多少？有哪些可复用的产品定位、买断定价与跨国打法？</p>
+      </section>
+
+      <section class="about-card">
+        <h2>2. 数据来源与免责声明</h2>
+        <ul>
+          <li>所有排名、价格、版本与商店元数据均来自公开的 Apple App Store RSS 与 iTunes Lookup API，并非实时收入审计或私域财务数据。</li>
+          <li>各国榜单价格优先保留当地商店牌价并附明确币种前缀（如 <code>NT$</code>、<code>MX$</code>、<code>CL$</code>、<code>CO$</code>、<code>HK$</code>、<code>S$</code>、<code>A$</code>、<code>CA$</code>、<code>NZ$</code>）；美元等值均为近似汇率换算（基准 <code>${escapeHtml(snapshot.fxDate || dataDate)}</code>）。</li>
+          <li>评分与评价数来自对应区属的 iTunes Lookup（多数应用为美区 <code>US ratings</code>，页面均标注区属来源），不代表全球所有商店的累计总评数。</li>
+          <li>深度拆解中的销量/营收区间属于基于公开指标的第三方估算与研究推断，仅供参考。PaidAppHunt 为独立研究项目，与 Apple Inc. 及所列任何 App 开发者均无隶属关系。</li>
+        </ul>
+      </section>
+
+      <section class="about-card">
+        <h2>3. 隐私与退款规则</h2>
+        <ul>
+          <li><strong>本地收藏与偏好</strong>：你的收藏夹、异动快照、语言与深浅色主题仅保存在当前浏览器的 <code>localStorage</code> 中，免登录、不上传服务器。</li>
+          <li><strong>无隐形广告追踪</strong>：本站不加载第三方广告像素或跨站行为追踪脚本。</li>
+          <li><strong>周报邮箱</strong>：如你自愿提交周报订阅，邮箱仅用于发送每周《本周 3 个值得抄的付费 App 异动》，可随时退订或联系删除。</li>
+          <li><strong>付费收录退款（如启用）</strong>：当前默认开放免费排队收录与邮件定制拆解咨询；若后续开启在线付费快速收录，未通过人工审核的申请将 100% 原路全额退款。</li>
+        </ul>
+      </section>
+
+      <section class="about-card">
+        <h2>4. 联系方式</h2>
+        <p>收录申请、挂徽章加速、定制万字拆解、数据勘误或隐私/删除请求，请发邮件至：<a href="mailto:submit@paidapphunt.icu"><strong>submit@paidapphunt.icu</strong></a>。</p>
+      </section>
+
+      <div class="cta-row">
+        <a class="cta" href="/">打开 40 国 3D 热度地球 →</a>
+        <a class="cta secondary" href="/teardown/">阅读深度拆解</a>
+        <a class="cta secondary" href="/submit">提交收录</a>
+      </div>
+${pageFooter(dataDate, marketLinks)}`;
+  fs.mkdirSync(path.join(DIST_DIR, 'about'), { recursive: true });
+  fs.writeFileSync(path.join(DIST_DIR, 'about', 'index.html'), aboutHtml, 'utf8');
+  console.log('build-static: wrote dist/about/index.html');
+}
+
+// ---------------------------------------------------------------------------
+// Custom HTTP 404 page: dist/404.html (PAH-R01 — real HTTP 404 on Cloudflare Pages)
+// ---------------------------------------------------------------------------
+
+{
+  const popularTdSlugs = ['autosleep', 'ankimobile', 'things3', 'shadowrocket'];
+  const popularTds = popularTdSlugs
+    .map((slug) => teardownDocs.find((d) => d.slug === slug))
+    .filter(Boolean);
+  const popularMarkets = ['us', 'jp', 'cn', 'tw', 'de', 'gb']
+    .filter((cc) => markets[cc])
+    .map((cc) => ({ code: cc, en: markets[cc].en, zh: markets[cc].zh }));
+
+  const notFoundHtml = `${pageHead({
+    title: '404 · 页面不存在 · PaidAppHunt',
+    description: '你访问的页面不存在或已迁移。返回 PaidAppHunt 首页、浏览热门付费 App 深度拆解或 40 国 App Store 榜单。',
+    canonicalPath: '',
+    jsonLd: null,
+    robots: 'noindex',
+    includeCanonical: false,
+    lang: 'zh-CN',
+  })}
+      <h1>404 · 页面不存在</h1>
+      <p class="subtitle">你访问的地址可能已变更、拼写有误，或该拆解/榜单 slug 已下线。请从下面的常用入口继续浏览：</p>
+      <div class="cta-row">
+        <a class="cta" href="/">返回首页 · 3D 热度地球</a>
+        <a class="cta secondary" href="/teardown/">全部深度拆解</a>
+        <a class="cta secondary" href="/about/">关于 / 隐私 / 免责</a>
+      </div>
+      <div class="notfound-grid">
+        <div class="notfound-card">
+          <h2>热门深度拆解</h2>
+          <ul>
+            ${popularTds
+              .map((d) => `<li><a href="/teardown/${d.slug}/">${escapeHtml(d.appName)}</a></li>`)
+              .join('\n            ')}
+          </ul>
+        </div>
+        <div class="notfound-card">
+          <h2>主流国家榜单</h2>
+          <ul>
+            ${popularMarkets
+              .map((m) => `<li><a href="/market/${m.code}/">${escapeHtml(m.zh)} / ${escapeHtml(m.en)}</a></li>`)
+              .join('\n            ')}
+          </ul>
+        </div>
+        <div class="notfound-card">
+          <h2>核心频道</h2>
+          <ul>
+            <li><a href="/category/">14 大付费分类汇总</a></li>
+            <li><a href="/tag/">60 个细分场景标签</a></li>
+            <li><a href="/search">全站搜索</a></li>
+            <li><a href="/submit">提交收录</a></li>
+          </ul>
+        </div>
+      </div>
+${pageFooter(dataDate, marketLinks)}`;
+  fs.writeFileSync(path.join(DIST_DIR, '404.html'), notFoundHtml, 'utf8');
+  console.log('build-static: wrote dist/404.html (noindex, no canonical)');
+}
+
+// ---------------------------------------------------------------------------
 // Unified, deduplicated sitemap.xml
 // ---------------------------------------------------------------------------
 
@@ -1570,6 +2063,7 @@ const teardownSitemapUrls =
 
 const rawSitemapEntries = [
   { path: '/', priority: '1.0', changefreq: 'daily', lastmod: dataDate },
+  { path: '/about/', priority: '0.5', changefreq: 'monthly', lastmod: dataDate },
   { path: '/submit', priority: '0.7', changefreq: 'monthly', lastmod: dataDate },
   ...marketEntries.map(([code]) => ({ path: `/market/${code}/`, priority: '0.8', changefreq: 'daily', lastmod: dataDate })),
   ...topAppIds.map((id) => ({ path: `/app/${id}/`, priority: '0.6', changefreq: 'daily', lastmod: dataDate })),
@@ -1616,24 +2110,28 @@ const llmsAppList = topAppsForLlms
 
 const llmdTxt = `# PaidAppHunt
 
-> PaidAppHunt (https://paidapphunt.icu/) is a daily market-intelligence tracker for paid (upfront-purchase) iOS apps. It monitors Apple App Store Top Paid and Top Grossing RSS charts across 40 countries on 6 continents, normalizes them by canonical genre, enriches every app with iTunes Lookup metadata (price, rating, size, release dates), and renders the result on an interactive 3D globe plus per-country and per-app research pages. Built for indie developers and market researchers studying which paid apps people actually buy, at what price, in which markets.
+> PaidAppHunt (https://paidapphunt.icu/) is a daily market-intelligence tracker for paid (upfront-purchase) iOS apps. It monitors Apple App Store Top Paid and Top Grossing RSS charts across 40 countries on 6 continents, normalizes them by canonical genre, enriches apps with iTunes Lookup metadata (price, rating, size, release dates), and pairs an interactive bilingual 3D globe with static country/app/category/tag hubs and Simplified Chinese long-form teardowns.
 
 ## Key facts (safe to cite)
 
-- Coverage: 40 countries × Top Paid / Top Grossing / category charts, refreshed daily at 02:00 UTC; ~1,300 unique paid apps tracked per snapshot.
-- All content is English; every research page is static HTML at first byte — no JavaScript rendering required.
-- Market hub pages (https://paidapphunt.icu/market/us through /market/nz) list each country's Top 10 paid apps with local-currency prices, ratings, and day-over-day rank deltas.
-- App pages (https://paidapphunt.icu/app/<apple-track-id>) document each app's cross-country footprint, price range in USD, ratings, and release history.
+- Language split (bilingual site): Interactive web app UI supports Simplified Chinese and English; static data hubs (/market/*, /app/*, /category/*, /tag/*) are primarily English with explicit local currency prefixes (e.g. NT$, MX$, CL$, CO$, HK$, S$, A$, CA$, NZ$) and storefront rating labels (e.g. US ratings); long-form deep-dive teardowns (/teardown/*) and the homepage/about metadata are in Simplified Chinese.
+- Coverage: 40 countries × Top Paid / Top Grossing / category charts, refreshed daily at 02:00 UTC; ${Intl.NumberFormat('en').format(Object.keys(apps).length)} unique apps in the ${dataDate} snapshot.
+- Market hub pages (https://paidapphunt.icu/market/us/ through /market/nz/) list each country's Top 10 paid apps with unambiguous local currency prefixes, storefront-labeled ratings, rank deltas, and links to matching teardowns.
+- App pages (https://paidapphunt.icu/app/<apple-track-id>/) document cross-country footprint, USD estimate range, storefront-labeled ratings, direct App Store link, and links to matching teardowns.
 - Data source: official Apple App Store RSS feeds + iTunes Lookup API. Prices are storefront list prices; USD figures are approximate conversions.
-- Data honesty: rank, price and rating figures are directly observed from public feeds; any popularity inference is directional research signal, not audited developer earnings.
+- Data honesty: rank, price and rating figures are directly observed from public feeds; revenue estimates in teardowns are directional research signals, not audited developer earnings.
 - Independence: PaidAppHunt is an independent research project and is not affiliated with Apple Inc. or any listed developer.
 
 ## Main sections
 
-- Home / interactive 3D globe: https://paidapphunt.icu/
-- Submit an app: https://paidapphunt.icu/submit
-- Country market hubs (40): https://paidapphunt.icu/market/us | /market/jp | /market/gb | /market/de | /market/cn | /market/tw | /market/hk | /market/kr | /market/au | … full list in the sitemap
-- App research pages: https://paidapphunt.icu/app/<apple-track-id>
+- Home / interactive 3D globe (bilingual UI, semantic static fallback HTML): https://paidapphunt.icu/
+- About, data sources, privacy & disclaimer: https://paidapphunt.icu/about/
+- Submit an app (free queue / badge boost / custom teardown inquiry): https://paidapphunt.icu/submit
+- Deep teardowns hub (Simplified Chinese, 10k+ chars each): https://paidapphunt.icu/teardown/
+- Country market hubs (40): https://paidapphunt.icu/market/us/ | /market/jp/ | /market/gb/ | /market/de/ | /market/cn/ | /market/tw/ | /market/hk/ | /market/kr/ | /market/au/ | … full list in the sitemap
+- Category hubs (14 genres): https://paidapphunt.icu/category/
+- Curated scenario tags (60 hubs): https://paidapphunt.icu/tag/
+- App research pages: https://paidapphunt.icu/app/<apple-track-id>/
 
 ## Most-charted paid apps right now
 
@@ -1641,27 +2139,28 @@ ${llmsAppList}
 
 ## Suggested questions this site answers
 
-- Which paid iOS apps are charting in Japan, Germany or Brazil right now, and what do they cost locally?
+- Which paid iOS apps are charting in Japan, Germany, Taiwan, or Brazil right now, and what do they cost in local currency?
 - How does one app's price differ across the 40 storefronts it is sold in?
 - Which paid apps appear in the most countries — and which are single-market hits?
 - What is the day-over-day rank movement on each country's Top Paid chart?
 
 ## Crawl guidance
 
-- All content is English.
+- Bilingual site: data hubs (/market/*, /app/*, /category/*, /tag/*) are primarily English; long-form teardowns (/teardown/*), /about/, and homepage metadata are Simplified Chinese.
 - Sitemap: https://paidapphunt.icu/sitemap.xml
 - Robots: https://paidapphunt.icu/robots.txt (AI crawlers explicitly allowed)
-- /market/* and /app/* are static HTML — no JS rendering required.
+- Unknown routes return real HTTP 404 via /404.html (noindex).
+- /market/*, /app/*, /category/*, /tag/*, /teardown/*, and /about/ are static HTML — no JS rendering required.
 `;
 fs.writeFileSync(path.join(DIST_DIR, 'llms.txt'), llmdTxt, 'utf8');
 
-// --- teardown section (appended): llms.txt board listing + build log ---
+// --- teardown section (appended): llms.txt board listing ---
 if (teardownDocs.length > 0) {
   const llmsTeardownSection = `
 
-## 深度拆解板块（Teardowns — 中文长文板块）
+## 深度拆解板块（Teardowns — 简体中文长文）
 
-- 「付费 App 深度拆解」是面向独立开发者与个人站长的中文长文研究板块，每篇 ≥10,000 字，逐个拆解付费 App 的定价策略、跨市场足迹、产品护城河与可复制经验；数据交叉引用本站 40 国付费榜快照与 App 档案页。
+- 「付费 App 深度拆解」是面向独立开发者与个人站长的简体中文长文研究板块，逐个拆解付费 App 的定价策略、跨市场足迹、产品护城河与可复制经验；数据交叉引用本站 40 国付费榜快照与 App 档案页。
 - 板块首页（CollectionPage + ItemList JSON-LD，纯静态 HTML）：https://paidapphunt.icu/teardown/
 - 文章页（Article JSON-LD，含 wordCount / datePublished / 所拆解 App 的 SoftwareApplication）：https://paidapphunt.icu/teardown/<slug>/
 ${teardownDocs
@@ -1670,9 +2169,57 @@ ${teardownDocs
       `- ${doc.title}（拆解对象：${doc.appName} · ${doc.developer} · ${doc.genreLabel}）：https://paidapphunt.icu/teardown/${doc.slug}/ — 约 ${doc.wordCount} 字，${doc.date} 发布`,
   )
   .join('\n')}
-- 注意：该板块正文为简体中文；站点其余研究页面为英文。
 `;
   fs.appendFileSync(path.join(DIST_DIR, 'llms.txt'), llmsTeardownSection, 'utf8');
+}
+
+// ---------------------------------------------------------------------------
+// Inject semantic static fallback HTML inside <div id="root"> of dist/index.html
+// so non-JS crawlers & AI retrievers immediately see headings & real links,
+// while React createRoot cleanly replaces it on mount (PAH-R06).
+// ---------------------------------------------------------------------------
+const indexHtmlPath = path.join(DIST_DIR, 'index.html');
+if (fs.existsSync(indexHtmlPath)) {
+  const indexHtml = fs.readFileSync(indexHtmlPath, 'utf8');
+  if (indexHtml.includes('<div id="root"></div>')) {
+    const featuredTds = teardownDocs
+      .slice(0, 6)
+      .map((d) => `<li><a href="/teardown/${d.slug}/">${escapeHtml(d.title)}</a></li>`)
+      .join('\n          ');
+    const featuredMarkets = ['us', 'jp', 'cn', 'tw', 'hk', 'kr', 'de', 'gb', 'au', 'fr']
+      .filter((cc) => markets[cc])
+      .map((cc) => `<li><a href="/market/${cc}/">${escapeHtml(markets[cc].zh)} / ${escapeHtml(markets[cc].en)}</a></li>`)
+      .join('\n          ');
+    const staticFallback = `<div id="root">
+      <main style="max-width:880px;margin:0 auto;padding:32px 20px;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;line-height:1.6;">
+        <h1>PaidAppHunt · 全球付费 App 热度地球</h1>
+        <p>每日追踪全球 40 个国家/地区 Apple App Store 买断付费榜、内购畅销榜与分类榜，提供本地币种定价对比、互动 3D 热度地球与中文万字深度拆解（中英双语界面与数据，快照日期 ${escapeHtml(dataDate)}）。</p>
+        <nav aria-label="Primary links">
+          <a href="/teardown/">深度拆解（${teardownDocs.length} 篇）</a> ·
+          <a href="/market/us/">美国付费榜</a> ·
+          <a href="/category/">14 大分类榜单</a> ·
+          <a href="/tag/">60 个场景标签</a> ·
+          <a href="/search">全站搜索</a> ·
+          <a href="/submit">提交收录</a> ·
+          <a href="/about/">关于 / 隐私 / 免责</a>
+        </nav>
+        <section>
+          <h2>热门付费 App 深度拆解</h2>
+          <ul>
+          ${featuredTds}
+          </ul>
+        </section>
+        <section>
+          <h2>主要国家/地区 App Store 付费榜</h2>
+          <ul>
+          ${featuredMarkets}
+          </ul>
+        </section>
+      </main>
+    </div>`;
+    fs.writeFileSync(indexHtmlPath, indexHtml.replace('<div id="root"></div>', staticFallback), 'utf8');
+    console.log('build-static: injected semantic static fallback into dist/index.html');
+  }
 }
 
 console.log(

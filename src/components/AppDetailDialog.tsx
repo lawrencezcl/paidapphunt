@@ -1,8 +1,10 @@
 import { Bookmark, ExternalLink, Newspaper, Rocket, Star, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatCompactNumber, getAppAppearances } from '../lib/analytics';
+import { formatAppHeadlinePrice, formatLocalPrice, ratingSourceLabel } from '../lib/currency';
 import { COPY, genreLabel } from '../lib/i18n';
 import { submitEnabled } from '../lib/monetize';
+import { getCategoryPriceComparison } from '../lib/opportunities';
 import type { AppMeta, GlobalSnapshot, Locale, TagMeta, TagsPayload } from '../types';
 import { AppIcon } from './AppIcon';
 
@@ -147,6 +149,10 @@ export function AppDetailDialog({
   }, [app, tagsPayload]);
 
   const hasRating = app ? app.rating !== null && app.ratingCount > 0 : false;
+  const medianCmp = useMemo(
+    () => (app ? getCategoryPriceComparison(snapshot, app) : null),
+    [snapshot, app],
+  );
 
   return (
     <dialog
@@ -191,17 +197,24 @@ export function AppDetailDialog({
             <div className="rounded-xl p-3" style={{ background: 'var(--surface-muted)' }}>
               <div style={{ color: 'var(--fg-muted)' }}>{t.detailLocalPrice}</div>
               <div className="mt-1 font-mono-num text-base font-bold">
-                {contextEntry?.priceLabel || app.usFormattedPrice || '—'}
+                {contextEntry
+                  ? formatLocalPrice(contextEntry.priceLabel, snapshot.markets[contextEntry.countryKey]?.cur)
+                  : formatAppHeadlinePrice(app)}
               </div>
             </div>
             <div className="rounded-xl p-3" style={{ background: 'var(--surface-muted)' }}>
               <div style={{ color: 'var(--fg-muted)' }}>{t.detailUsPrice}</div>
               <div className="mt-1 font-mono-num text-base font-bold">
-                {app.usFormattedPrice || '—'}
+                {formatAppHeadlinePrice(app)}
               </div>
             </div>
             <div className="rounded-xl p-3" style={{ background: 'var(--surface-muted)' }}>
-              <div style={{ color: 'var(--fg-muted)' }}>{t.detailRating}</div>
+              <div style={{ color: 'var(--fg-muted)' }}>
+                {t.detailRating}
+                {hasRating && (
+                  <span className="ml-1 text-[10px] opacity-75">· {ratingSourceLabel(app.storeUrl, locale)}</span>
+                )}
+              </div>
               <div className="mt-1 flex items-center gap-1 font-mono-num text-base font-bold min-h-[24px]">
                 {hasRating ? (
                   <>
@@ -243,6 +256,38 @@ export function AppDetailDialog({
               </div>
             </div>
           </div>
+
+          {/* Category Top 20 Median Price Comparison (PAH-R10) */}
+          {medianCmp && (
+            <div
+              className="rounded-xl border px-3.5 py-2 text-xs font-mono-num"
+              style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)', color: 'var(--fg-muted)' }}
+            >
+              {locale === 'zh' ? (
+                <>
+                  美区同品类 Top 20 中位价 <strong style={{ color: 'var(--fg)' }}>${medianCmp.medianUsd.toFixed(2)}</strong>
+                  ，此 App <strong style={{ color: 'var(--accent)' }}>${medianCmp.appUsd.toFixed(2)}</strong>（
+                  {medianCmp.diffPct === 0
+                    ? '与中位价持平'
+                    : medianCmp.diffPct > 0
+                      ? `高于中位 ${medianCmp.diffPct}%`
+                      : `低于中位 ${Math.abs(medianCmp.diffPct)}%`}
+                  ）
+                </>
+              ) : (
+                <>
+                  US category Top 20 median <strong style={{ color: 'var(--fg)' }}>${medianCmp.medianUsd.toFixed(2)}</strong>
+                  {' · '}this app <strong style={{ color: 'var(--accent)' }}>${medianCmp.appUsd.toFixed(2)}</strong> (
+                  {medianCmp.diffPct === 0
+                    ? 'at median'
+                    : medianCmp.diffPct > 0
+                      ? `+${medianCmp.diffPct}% vs median`
+                      : `${medianCmp.diffPct}% vs median`}
+                  )
+                </>
+              )}
+            </div>
+          )}
 
           {/* Secondary Specs Row */}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-mono-num" style={{ color: 'var(--fg-muted)' }}>
@@ -376,7 +421,9 @@ export function AppDetailDialog({
                 >
                   <span className="font-bold">{entry.countryCode}</span>
                   <span style={{ color: 'var(--accent)' }}>#{entry.rank}</span>
-                  <span style={{ color: 'var(--fg-muted)' }}>{entry.priceLabel}</span>
+                  <span style={{ color: 'var(--fg-muted)' }}>
+                    {formatLocalPrice(entry.priceLabel, snapshot.markets[entry.countryKey]?.cur)}
+                  </span>
                 </button>
               ))}
             </div>

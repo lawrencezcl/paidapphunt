@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, ExternalLink, Newspaper, Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { formatAppHeadlinePrice } from '../lib/currency';
 import { COPY, genreLabel } from '../lib/i18n';
 import type { AppMeta, GlobalSnapshot, Locale, TeardownArticle, TeardownIndexItem } from '../types';
 import { AppIcon } from './AppIcon';
@@ -118,9 +119,12 @@ export function TeardownsView({
     const linkedApp = displayMeta ? snapshot.apps[displayMeta.appId] ?? null : null;
     const canonicalHref = `/teardown/${encodeURIComponent(activeSlug)}/`;
     const related = items.filter((i) => i.slug !== activeSlug).slice(0, 3);
+    const tocItems = article?.toc ?? [];
+    const quickRead = article?.quickRead ?? null;
+    const appStoreHref = displayMeta?.appId ? `https://apps.apple.com/app/id${displayMeta.appId}` : '';
 
     return (
-      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 lg:px-8 space-y-5">
+      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8 space-y-5">
         {/* Top Action Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
@@ -151,137 +155,248 @@ export function TeardownsView({
           </a>
         </div>
 
-        <article
-          className="rounded-2xl border p-5 sm:p-8 space-y-6"
-          style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
-        >
-          {/* Article Header */}
-          {displayMeta && (
-            <header className="space-y-4 border-b pb-6" style={{ borderColor: 'var(--border)' }}>
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span
-                  className="rounded-md px-2 py-0.5 font-semibold"
-                  style={{
-                    background: 'color-mix(in srgb, var(--accent) 14%, transparent)',
-                    color: 'var(--accent)',
-                  }}
-                >
-                  {genreLabel(displayMeta.genreId, locale, displayMeta.genreLabel)}
-                </span>
-                {displayMeta.date && (
-                  <span className="font-mono-num" style={{ color: 'var(--fg-muted)' }}>
-                    {displayMeta.date}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_240px] lg:items-start">
+          <article
+            className="rounded-2xl border p-5 sm:p-8 space-y-6 min-w-0"
+            style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
+          >
+            {/* Article Header */}
+            {displayMeta && (
+              <header className="space-y-4 border-b pb-6" style={{ borderColor: 'var(--border)' }}>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span
+                    className="rounded-md px-2 py-0.5 font-semibold"
+                    style={{
+                      background: 'color-mix(in srgb, var(--accent) 14%, transparent)',
+                      color: 'var(--accent)',
+                    }}
+                  >
+                    {genreLabel(displayMeta.genreId, locale, displayMeta.genreLabel)}
                   </span>
-                )}
-                {displayMeta.wordCount > 0 && (
-                  <span className="font-mono-num" style={{ color: 'var(--fg-muted)' }}>
-                    · {formatWordCount(displayMeta.wordCount, locale, t.teardownWordUnit)}
-                  </span>
-                )}
-              </div>
-
-              <h1
-                className="text-xl sm:text-3xl font-bold tracking-tight leading-snug"
-                style={{ color: 'var(--fg)' }}
-              >
-                {displayMeta.title}
-              </h1>
-
-              {displayMeta.summary && (
-                <p className="text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-                  {displayMeta.summary}
-                </p>
-              )}
-
-              {/* Linked App Bar */}
-              <div
-                className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border p-3.5"
-                style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  {linkedApp ? (
-                    <AppIcon name={linkedApp.name} src={linkedApp.icon} size="md" />
-                  ) : (
-                    <div
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
-                      style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
-                    >
-                      <Newspaper className="h-4 w-4" style={{ color: 'var(--accent)' }} />
-                    </div>
+                  {displayMeta.date && (
+                    <span className="font-mono-num" style={{ color: 'var(--fg-muted)' }}>
+                      {displayMeta.date}
+                    </span>
                   )}
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-bold" style={{ color: 'var(--fg)' }}>
-                      {linkedApp?.name || displayMeta.appName}
+                  {displayMeta.wordCount > 0 && (
+                    <span className="font-mono-num" style={{ color: 'var(--fg-muted)' }}>
+                      · {formatWordCount(displayMeta.wordCount, locale, t.teardownWordUnit)}
+                    </span>
+                  )}
+                </div>
+
+                <h1
+                  className="text-xl sm:text-3xl font-bold tracking-tight leading-snug"
+                  style={{ color: 'var(--fg)' }}
+                >
+                  {displayMeta.title}
+                </h1>
+
+                {displayMeta.summary && (
+                  <p className="text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                    {displayMeta.summary}
+                  </p>
+                )}
+
+                {/* Linked App Bar + pinned CTAs */}
+                <div
+                  className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border p-3.5"
+                  style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {linkedApp ? (
+                      <AppIcon name={linkedApp.name} src={linkedApp.icon} size="md" />
+                    ) : (
+                      <div
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
+                        style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
+                      >
+                        <Newspaper className="h-4 w-4" style={{ color: 'var(--accent)' }} />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                        {linkedApp?.name || displayMeta.appName}
+                      </div>
+                      <div className="truncate text-xs" style={{ color: 'var(--fg-muted)' }}>
+                        {linkedApp?.developer || displayMeta.developer}
+                        {linkedApp?.usFormattedPrice ? ` · ${formatAppHeadlinePrice(linkedApp)}` : ''}
+                      </div>
                     </div>
-                    <div className="truncate text-xs" style={{ color: 'var(--fg-muted)' }}>
-                      {linkedApp?.developer || displayMeta.developer}
-                      {linkedApp?.usFormattedPrice ? ` · ${linkedApp.usFormattedPrice}` : ''}
-                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {appStoreHref && (
+                      <a
+                        href={appStoreHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold hover:opacity-85"
+                        style={{ borderColor: 'var(--border-strong)', background: 'var(--surface-solid)', color: 'var(--fg)' }}
+                      >
+                        Open in App Store ↗
+                      </a>
+                    )}
+                    {displayMeta.appId && (
+                      <a
+                        href={`/app/${displayMeta.appId}/`}
+                        onClick={(e) => {
+                          if (linkedApp && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                            e.preventDefault();
+                            onSelectApp(linkedApp, null);
+                          }
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90"
+                        style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+                      >
+                        {locale === 'zh' ? '查看榜单/元数据 →' : 'View chart data →'}
+                      </a>
+                    )}
                   </div>
                 </div>
 
-                {linkedApp && (
+                {/* 3-Minute Quick-Read Card (PAH-R07) */}
+                {quickRead && (
+                  <section
+                    aria-label={locale === 'zh' ? '3 分钟速读卡' : '3-minute quick read'}
+                    className="rounded-xl border p-4 space-y-3"
+                    style={{
+                      borderColor: 'color-mix(in srgb, var(--cool) 35%, transparent)',
+                      background: 'color-mix(in srgb, var(--cool) 6%, transparent)',
+                    }}
+                  >
+                    <div className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--cool)' }}>
+                      {locale === 'zh' ? '3 分钟速读卡' : '3-Minute Quick Read'}
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs leading-relaxed">
+                      <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}>
+                        <div className="font-semibold mb-1" style={{ color: 'var(--fg)' }}>
+                          {locale === 'zh' ? '定价策略' : 'Pricing'}
+                        </div>
+                        <p style={{ color: 'var(--fg-muted)' }}>{quickRead.pricing}</p>
+                      </div>
+                      <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}>
+                        <div className="font-semibold mb-1" style={{ color: 'var(--fg)' }}>
+                          {locale === 'zh' ? '核心打法 / 护城河' : 'Core Moat'}
+                        </div>
+                        <p style={{ color: 'var(--fg-muted)' }}>{quickRead.moat}</p>
+                      </div>
+                      <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}>
+                        <div className="font-semibold mb-1" style={{ color: 'var(--fg)' }}>
+                          {locale === 'zh' ? '3 条可抄经验' : '3 Key Lessons'}
+                        </div>
+                        <ul className="list-disc pl-4 space-y-1" style={{ color: 'var(--fg-muted)' }}>
+                          {quickRead.lessons.map((l) => (
+                            <li key={l}>{l}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div className="rounded-lg border p-3" style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}>
+                        <div className="font-semibold mb-1" style={{ color: 'var(--fg)' }}>
+                          {locale === 'zh' ? '数据口径与抓取时间' : 'Data Scope & Snapshot'}
+                        </div>
+                        <p style={{ color: 'var(--fg-muted)' }}>{quickRead.dataScope}</p>
+                      </div>
+                    </div>
+                  </section>
+                )}
+
+                {/* Mobile collapsible TOC */}
+                {tocItems.length > 0 && (
+                  <details
+                    className="lg:hidden rounded-xl border px-3.5 py-2.5 text-xs"
+                    style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}
+                  >
+                    <summary className="cursor-pointer font-semibold" style={{ color: 'var(--fg)' }}>
+                      {locale === 'zh' ? `文章目录（${tocItems.length} 节）` : `Table of Contents (${tocItems.length})`}
+                    </summary>
+                    <ul className="mt-2 space-y-1.5 pl-1">
+                      {tocItems.map((item) => (
+                        <li key={item.id}>
+                          <a href={`#${item.id}`} className="hover:underline" style={{ color: 'var(--cool)' }}>
+                            {item.label}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </header>
+            )}
+
+            {/* Article Body */}
+            {articleLoading ? (
+              <div className="flex flex-col items-center justify-center gap-3 py-16">
+                <div
+                  className="h-7 w-7 animate-spin rounded-full border-2 border-t-transparent"
+                  style={{ borderColor: 'var(--border-strong)', borderTopColor: 'var(--accent)' }}
+                />
+                <p className="text-xs font-medium" style={{ color: 'var(--fg-muted)' }}>
+                  {t.teardownLoading}
+                </p>
+              </div>
+            ) : articleError ? (
+              <div className="py-12 text-center space-y-4">
+                <p className="text-sm font-semibold" style={{ color: 'var(--fg)' }}>
+                  {t.teardownLoadError}
+                </p>
+                <p className="text-xs font-mono-num" style={{ color: 'var(--fg-muted)' }}>
+                  {articleError}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => onSelectApp(linkedApp, null)}
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90"
+                    onClick={() => setRetryToken((n) => n + 1)}
+                    className="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
                     style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
                   >
-                    {t.teardownOpenApp}
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    {t.retry}
                   </button>
-                )}
+                  <a
+                    href={canonicalHref}
+                    className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-medium"
+                    style={{ borderColor: 'var(--border)', color: 'var(--fg)' }}
+                  >
+                    {t.teardownStaticUrl}
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                </div>
               </div>
-            </header>
-          )}
-
-          {/* Article Body */}
-          {articleLoading ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-16">
+            ) : article ? (
+              // Source trust: article.html is build-time pre-rendered from local content/teardowns/*.md
+              // and served same-origin at /data/teardowns/<slug>.json (never arbitrary user HTML).
               <div
-                className="h-7 w-7 animate-spin rounded-full border-2 border-t-transparent"
-                style={{ borderColor: 'var(--border-strong)', borderTopColor: 'var(--accent)' }}
+                className="teardown-prose"
+                dangerouslySetInnerHTML={{ __html: article.html }}
               />
-              <p className="text-xs font-medium" style={{ color: 'var(--fg-muted)' }}>
-                {t.teardownLoading}
-              </p>
-            </div>
-          ) : articleError ? (
-            <div className="py-12 text-center space-y-4">
-              <p className="text-sm font-semibold" style={{ color: 'var(--fg)' }}>
-                {t.teardownLoadError}
-              </p>
-              <p className="text-xs font-mono-num" style={{ color: 'var(--fg-muted)' }}>
-                {articleError}
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRetryToken((n) => n + 1)}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
-                  style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
-                >
-                  {t.retry}
-                </button>
-                <a
-                  href={canonicalHref}
-                  className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-medium"
-                  style={{ borderColor: 'var(--border)', color: 'var(--fg)' }}
-                >
-                  {t.teardownStaticUrl}
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
+            ) : null}
+          </article>
+
+          {/* Desktop Sticky TOC Sidebar (PAH-R07) */}
+          {tocItems.length > 0 && (
+            <aside
+              aria-label={locale === 'zh' ? '章节目录' : 'Table of contents'}
+              className="hidden lg:block sticky top-20 rounded-2xl border p-4 space-y-2.5 text-xs"
+              style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
+            >
+              <div className="font-bold uppercase tracking-wider" style={{ color: 'var(--fg-muted)' }}>
+                {locale === 'zh' ? '目录' : 'Contents'}
               </div>
-            </div>
-          ) : article ? (
-            // Source trust: article.html is build-time pre-rendered from local content/teardowns/*.md
-            // and served same-origin at /data/teardowns/<slug>.json (never arbitrary user HTML).
-            <div
-              className="teardown-prose"
-              dangerouslySetInnerHTML={{ __html: article.html }}
-            />
-          ) : null}
-        </article>
+              <nav className="space-y-1.5">
+                {tocItems.map((item) => (
+                  <a
+                    key={item.id}
+                    href={`#${item.id}`}
+                    className="block leading-snug hover:underline"
+                    style={{ color: 'var(--fg-muted)' }}
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </nav>
+            </aside>
+          )}
+        </div>
 
         {/* Bottom Actions + Related Teardowns */}
         {related.length > 0 && (

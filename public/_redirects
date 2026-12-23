@@ -1,4 +1,11 @@
-# Static assets in /market/* and /app/* (build-time SSG output) are served by
-# Cloudflare Pages before this file is consulted — no rules needed for them.
-# SPA fallback for everything else:
-/* /index.html 200
+# Static SSG pages (/market/*, /app/*, /category/*, /tag/*, /teardown/*, /about/)
+# are served directly by Cloudflare Pages before this file is consulted.
+# Unknown paths fall through to dist/404.html with a real HTTP 404 status.
+# Only true client-side SPA routes are rewritten to /index.html:
+/submit /index.html 200
+/submit/ /index.html 200
+/search /index.html 200
+/search/ /index.html 200
+/search/* /index.html 200
+/saved /index.html 200
+/saved/ /index.html 200

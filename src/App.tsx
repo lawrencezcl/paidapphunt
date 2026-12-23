@@ -4,6 +4,8 @@ import { AppDetailDialog } from './components/AppDetailDialog';
 import { CommandPalette } from './components/CommandPalette';
 import { DirectoryView } from './components/DirectoryView';
 import { GlobeCanvas } from './components/GlobeCanvas';
+import { NewsletterBox } from './components/NewsletterBox';
+import { OpportunityRadar } from './components/OpportunityRadar';
 import { RegionPanel } from './components/RegionPanel';
 import { SavedView } from './components/SavedView';
 import { SearchView } from './components/SearchView';
@@ -13,6 +15,7 @@ import { TopBar } from './components/TopBar';
 import { useSaved } from './hooks/useSaved';
 import { computeMarketMetrics } from './lib/analytics';
 import { submitEnabled } from './lib/monetize';
+import { createSavedSnapshotMeta, type SavedSnapshotMeta } from './lib/opportunities';
 import SubmitPage from './pages/SubmitPage';
 import {
   CHANNEL_OPTIONS,
@@ -150,8 +153,38 @@ export default function App() {
   const [syncHistory, setSyncHistory] = useState<SyncHistoryEntry[]>([]);
   const [liveUpdatedLabel, setLiveUpdatedLabel] = useState<string | null>(null);
 
-  const { savedIds, savedSet, savedCount, isSaved, toggleSaved, clearSaved } = useSaved();
+  const {
+    savedIds,
+    savedSet,
+    savedCount,
+    savedMetaMap,
+    isSaved,
+    toggleSaved,
+    hydrateMissingMeta,
+    clearSaved,
+  } = useSaved();
   const t = COPY[locale];
+
+  // Hydrate missing snapshot metadata for legacy string[] localStorage bookmarks once snapshot arrives
+  useEffect(() => {
+    if (!snapshot || savedIds.length === 0) return;
+    const missing: Record<string, SavedSnapshotMeta> = {};
+    for (const id of savedIds) {
+      if (!savedMetaMap[id] && snapshot.apps[id]) {
+        const meta = createSavedSnapshotMeta(snapshot, id);
+        if (meta) missing[id] = meta;
+      }
+    }
+    if (Object.keys(missing).length > 0) hydrateMissingMeta(missing);
+  }, [snapshot, savedIds, savedMetaMap, hydrateMissingMeta]);
+
+  const handleToggleSave = useCallback(
+    (id: string) => {
+      const meta = snapshot ? createSavedSnapshotMeta(snapshot, id) : null;
+      toggleSaved(id, meta);
+    },
+    [snapshot, toggleSaved],
+  );
 
   const loadSyncHistory = useCallback(async () => {
     try {
@@ -449,6 +482,7 @@ export default function App() {
 
       <main className="flex-1">
         {activeTab === 'globe' ? (
+          <>
           <div className="relative flex flex-col lg:block lg:h-[calc(100dvh-56px)] lg:overflow-hidden overflow-x-clip">
             {/* Compact Mobile Header Block (sits cleanly ABOVE globe canvas so the sphere is unobstructed) */}
             <div className="lg:hidden px-4 pt-3 pb-2 space-y-2.5">
@@ -712,6 +746,15 @@ export default function App() {
               />
             </div>
           </div>
+          <OpportunityRadar
+            snapshot={snapshot}
+            tagsPayload={tagsPayload}
+            locale={locale}
+            savedSet={savedSet}
+            onToggleSave={handleToggleSave}
+            onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
+          />
+          </>
         ) : activeTab === 'directory' ? (
           <DirectoryView
             snapshot={snapshot}
@@ -724,7 +767,7 @@ export default function App() {
             onChangeChannel={setChannel}
             onChangeGenre={setGenre}
             onChangeCountry={setDirCountry}
-            onToggleSave={toggleSaved}
+            onToggleSave={handleToggleSave}
             onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
             onSelectTag={(tag) => openSearch('', tag)}
           />
@@ -759,14 +802,54 @@ export default function App() {
           <SavedView
             snapshot={snapshot}
             savedIds={savedIds}
+            savedMetaMap={savedMetaMap}
+            tagsPayload={tagsPayload}
             locale={locale}
-            onToggleSave={toggleSaved}
+            onToggleSave={handleToggleSave}
             onClearSaved={clearSaved}
             onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
             onGoGlobe={() => selectTab('globe')}
           />
         )}
       </main>
+
+      <footer
+        className="border-t px-4 py-7 sm:px-6 lg:px-8 text-xs"
+        style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+      >
+        <div className="mx-auto max-w-[1440px] space-y-5">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <NewsletterBox locale={locale} />
+            <p className="text-[11px] font-mono-num lg:text-right" style={{ color: 'var(--fg-subtle)' }}>
+              PaidAppHunt · {snapshot.fetchedDate} · {snapshot.countryCount} {locale === 'zh' ? '国快照' : 'markets'}
+            </p>
+          </div>
+          <nav
+            aria-label="Footer"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-4"
+            style={{ borderColor: 'var(--border)', color: 'var(--fg-muted)' }}
+          >
+            <a href="/teardown/" className="hover:underline" style={{ color: 'var(--fg)' }}>
+              {locale === 'zh' ? '深度拆解' : 'Teardowns'}
+            </a>
+            <a href="/market/us/" className="hover:underline">
+              {locale === 'zh' ? '美国付费榜' : 'US Market'}
+            </a>
+            <a href="/category/" className="hover:underline">
+              {locale === 'zh' ? '分类榜单' : 'Categories'}
+            </a>
+            <a href="/tag/" className="hover:underline">
+              {locale === 'zh' ? '场景标签' : 'Tags'}
+            </a>
+            <a href="/submit" className="hover:underline">
+              {locale === 'zh' ? '提交收录' : 'Submit'}
+            </a>
+            <a href="/about/" className="hover:underline">
+              {locale === 'zh' ? '关于 / 隐私 / 免责' : 'About / Privacy / Disclaimer'}
+            </a>
+          </nav>
+        </div>
+      </footer>
 
       <AppDetailDialog
         app={detailApp?.app ?? null}
@@ -776,7 +859,7 @@ export default function App() {
         isSaved={detailApp ? isSaved(detailApp.app.id) : false}
         tagsPayload={tagsPayload}
         teardownSlug={detailApp ? teardownSlugByAppId.get(detailApp.app.id) ?? null : null}
-        onToggleSave={toggleSaved}
+        onToggleSave={handleToggleSave}
         onFlyToCountry={(cc) => {
           setSelectedCountry(cc);
           selectTab('globe');

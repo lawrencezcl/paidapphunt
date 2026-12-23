@@ -142,8 +142,22 @@ export interface TeardownIndexItem {
   wordCount: number;
 }
 
+export interface TeardownTocItem {
+  id: string;
+  label: string;
+}
+
+export interface TeardownQuickRead {
+  pricing: string;
+  moat: string;
+  lessons: string[];
+  dataScope: string;
+}
+
 export interface TeardownArticle extends TeardownIndexItem {
   html: string;
+  toc?: TeardownTocItem[];
+  quickRead?: TeardownQuickRead;
 }
 
 export interface TagMeta {

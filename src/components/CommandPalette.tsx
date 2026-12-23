@@ -1,5 +1,6 @@
 import { ArrowRight, BookOpen, Search, Star, Tag, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { formatAppHeadlinePrice } from '../lib/currency';
 import { COPY } from '../lib/i18n';
 import { loadSearchData, searchCatalog, type SearchData } from '../lib/searchEngine';
 import type { AppMeta, GlobalSnapshot, Locale } from '../types';
@@ -370,7 +371,7 @@ export function CommandPalette({
                       ) : (
                         <span>{hit.ratingStatus === 'unrated' ? (locale === 'zh' ? '暂无评分' : 'Unrated') : (locale === 'zh' ? '待抓取' : 'Pending')}</span>
                       )}
-                      <span>{app.usFormattedPrice || (hit.usPrice > 0 ? `$${hit.usPrice.toFixed(2)}` : '—')}</span>
+                      <span>{formatAppHeadlinePrice(app) !== '—' ? formatAppHeadlinePrice(app) : (hit.usPrice > 0 ? `$${hit.usPrice.toFixed(2)}` : '—')}</span>
                     </div>
                   </button>
                 );
