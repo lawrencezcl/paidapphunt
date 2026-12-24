@@ -1,5 +1,89 @@
 [
   {
+    "date": "2026-12-24",
+    "fetchedAt": "2026-12-24T08:23:57.299Z",
+    "durationMs": 445808,
+    "countryCount": 40,
+    "feedsOk": 668,
+    "feedsTotal": 668,
+    "categoryFeeds": 560,
+    "totalRows": 75791,
+    "uniqueApps": 11445,
+    "newEntries": 10558,
+    "rankMovers": 53626,
+    "hasBaseline": true,
+    "avgPaidUsd": 6.09,
+    "paidAllAvgRows": 500,
+    "paidAllGte500": 40,
+    "paidAllGte200": 40,
+    "amtCountries": 0,
+    "enrichmentStats": {
+      "totalUnique": 11445,
+      "attempted": 11445,
+      "valid": 9615,
+      "trueZero": 1830,
+      "missing": 0,
+      "regionalRecovered": 2274,
+      "cacheReused": 0
+    },
+    "topRisers": [
+      {
+        "id": "754105884",
+        "name": "NightCap Camera: Long Exposure",
+        "countryCode": "NZ",
+        "chartKey": "paid:all",
+        "rank": 36,
+        "delta": 433,
+        "priceLabel": "$4.99"
+      },
+      {
+        "id": "6832087760",
+        "name": "Chord Lab: Chord Synth",
+        "countryCode": "CL",
+        "chartKey": "paid:all",
+        "rank": 26,
+        "delta": 423,
+        "priceLabel": "$5.990"
+      },
+      {
+        "id": "596026805",
+        "name": "PhotoPills",
+        "countryCode": "FR",
+        "chartKey": "paid:all",
+        "rank": 61,
+        "delta": 422,
+        "priceLabel": "12,99 €"
+      },
+      {
+        "id": "1234266367",
+        "name": "iDrumTune Precision Drum Tuner",
+        "countryCode": "NO",
+        "chartKey": "paid:all",
+        "rank": 73,
+        "delta": 421,
+        "priceLabel": "179,00 kr"
+      },
+      {
+        "id": "1500098830",
+        "name": "Video Master Pro",
+        "countryCode": "MY",
+        "chartKey": "paid:all",
+        "rank": 81,
+        "delta": 412,
+        "priceLabel": "RM19.90"
+      },
+      {
+        "id": "557405467",
+        "name": "Network Analyzer Pro: IP Tools",
+        "countryCode": "PL",
+        "chartKey": "paid:all",
+        "rank": 84,
+        "delta": 402,
+        "priceLabel": "19,99 zł"
+      }
+    ]
+  },
+  {
     "date": "2026-12-23",
     "fetchedAt": "2026-12-23T12:46:12.989Z",
     "durationMs": 510605,
