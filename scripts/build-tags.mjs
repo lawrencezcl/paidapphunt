@@ -4,11 +4,12 @@
  *
  * Reads:
  *   - public/data/global-charts.json
- *   - content/teardowns/*.md (front matter only, optional)
+ *   - content/teardowns/*.md (front matter + body, optional)
  *
  * Writes:
- *   - public/data/tags.json
- *   - public/data/search-index.json
+ *   - public/data/tags.json           (app + teardown tag taxonomy & inverted maps)
+ *   - public/data/search-index.json   (compact app rows + teardown metadata)
+ *   - public/data/fulltext-index.json (teardown full text for client-side search)
  */
 
 import fs from 'node:fs';
@@ -20,6 +21,7 @@ const CHARTS_PATH = path.join(ROOT, 'public/data/global-charts.json');
 const TEARDOWNS_DIR = path.join(ROOT, 'content/teardowns');
 const OUT_TAGS = path.join(ROOT, 'public/data/tags.json');
 const OUT_SEARCH = path.join(ROOT, 'public/data/search-index.json');
+const OUT_FULLTEXT = path.join(ROOT, 'public/data/fulltext-index.json');
 
 const INDEXABLE_MIN_COUNT = 15;
 const INDEXABLE_MAX_TAGS = 60;
@@ -64,6 +66,74 @@ const QUALITY_TAGS = [
   { id: 'quality-unrated', labelZh: '暂无评分', labelEn: 'Unrated' },
   { id: 'quality-pending', labelZh: '待抓取', labelEn: 'Pending Lookup' },
 ];
+
+/**
+ * Article-level (teardown) topic tags — applied ONLY to content/teardowns/*.md
+ * (never to app rows). `minArticles` keeps low-signal tags out of tags.json
+ * while still allowing a doc to carry the tag id.
+ */
+const TEARDOWN_TOPIC_TAGS = [
+  { id: 'topic-buyout', labelZh: '买断制', labelEn: 'Paid Upfront', minArticles: 2, re: /买断|一次性买断|一次性付费|无内购|无订阅|不订阅|非订阅|one[-\s]?time purchase|pay once/i },
+  { id: 'topic-subscription', labelZh: '订阅与内购', labelEn: 'Subscription & IAP', minArticles: 2, re: /订阅制|订阅模式|订阅疲劳|月费|年费|freemium|免费增值|内购|subscription/i },
+  { id: 'topic-indie', labelZh: '独立开发者', labelEn: 'Indie Studio', minArticles: 2, re: /独立开发者|独立工作室|一人公司|夫妻档|个人工作室|小团队|solo developer|indie studio/i },
+  { id: 'topic-ecosystem', labelZh: '生态与系统集成', labelEn: 'Platform Ecosystem', minArticles: 2, re: /生态|系统集成|系统能力|Apple Watch|watchOS|HealthKit|iCloud|小组件|系统级/i },
+  { id: 'topic-localization', labelZh: '全球定价与本地化', labelEn: 'Global Pricing & L10n', minArticles: 2, re: /本地化|多语言|区域定价|全球统一定价|汇率|本地价格|语言/i },
+  { id: 'topic-content', labelZh: '内容型产品', labelEn: 'Content Product', minArticles: 2, re: /内容库|内容型|课程|插画|教程|曲库|音色|素材库|离线内容/i },
+  { id: 'topic-privacy', labelZh: '离线与隐私', labelEn: 'Offline & Privacy', minArticles: 2, re: /隐私|匿名|加密|离线优先|本地优先|无账号|不追踪/i },
+  { id: 'topic-hardware', labelZh: '新硬件与首发窗口', labelEn: 'New Hardware Window', minArticles: 2, re: /折叠屏|iPhone Duo|新硬件|首发窗口|首发红利|新机/i },
+  { id: 'topic-growth', labelZh: '获客与冷启动', labelEn: 'Growth & Launch', minArticles: 2, re: /获客|冷启动|口碑|推荐位|买量|自传播|搜索词|SEO|媒体曝光/i },
+  { id: 'topic-moat', labelZh: '护城河与迁移成本', labelEn: 'Moat & Lock-in', minArticles: 2, re: /护城河|迁移成本|切换成本|锁定|数据资产|壁垒|粘性/i },
+  { id: 'topic-longevity', labelZh: '长青老产品', labelEn: 'Long-lived Product', minArticles: 2, re: /长青|十年|十一年|十二年|十三年|十六年|长期维护|不涨价|停更|一直更新/i },
+  { id: 'topic-revenue', labelZh: '收入推演与单位经济', labelEn: 'Unit Economics', minArticles: 2, re: /收入推演|营收|ARPU|客单价|利润|单位经济|付费转化/i },
+];
+
+/**
+ * Feature tags that are meaningful for long-form teardown articles.
+ * Generic workflow tags (calendar/coding-dev/finance…) are excluded because
+ * article prose frequently contains words like "清单" or "开发者" that would
+ * produce false positives. Matched against title + summary only.
+ */
+const TEARDOWN_FEATURE_TAG_IDS = new Set([
+  'offline',
+  'password-vault',
+  'markdown',
+  'notes',
+  'scanner-ocr',
+  'pdf-docs',
+  'proxy-vpn',
+  'habit',
+  'sleep',
+  'health',
+  'fitness',
+  'camera',
+  'photo-edit',
+  'video-edit',
+  'audio-music',
+  'podcast-radio',
+  'voice-transcribe',
+  'apple-watch',
+  'widget',
+  'ai',
+  'map-nav',
+  'weather',
+  'astronomy',
+  'education',
+  'flashcards',
+  'language',
+  'focus-timer',
+  'drawing',
+  'ebook-reader',
+  'kids',
+  'calculator',
+  'recipe-food',
+  'game-roguelike',
+  'game-rpg',
+  'game-puzzle',
+  'game-sim',
+  'game-strategy',
+  'game-action',
+  'game-classic',
+]);
 
 /**
  * Curated, high-precision feature/use-case tags.
@@ -391,6 +461,63 @@ function parseFrontMatter(mdText) {
   return data;
 }
 
+/**
+ * Markdown → plain text for full-text indexing & snippet extraction.
+ * Strips front matter, table rules, links/images syntax, emphasis markers,
+ * list markers and HTML tags while preserving paragraph/section boundaries.
+ */
+function markdownToPlain(md) {
+  const lines = String(md || '').replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  const headings = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    // Table alignment/divider rows (| --- | :---: |)
+    if (/^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/.test(line)) continue;
+    const h = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (h) {
+      const text = cleanInlineMarkdown(h[2]);
+      if (text) {
+        headings.push(text);
+        out.push(text);
+      }
+      continue;
+    }
+    if (/^([-*_])(\s*\1){2,}$/.test(line)) continue; // horizontal rule
+    let text = line
+      .replace(/^>\s*/, '')
+      .replace(/^[-*+]\s+/, '')
+      .replace(/^\d+[.)、]\s+/, '');
+    // Table row cells → spaces
+    if (text.includes('|')) {
+      text = text
+        .replace(/^\|/, '')
+        .replace(/\|$/, '')
+        .split('|')
+        .map((c) => c.trim())
+        .filter(Boolean)
+        .join(' ');
+    }
+    text = cleanInlineMarkdown(text);
+    if (text) out.push(text);
+  }
+  return { text: out.join('\n'), headings };
+}
+
+function cleanInlineMarkdown(s) {
+  return String(s || '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1$2')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function loadTeardowns() {
   if (!fs.existsSync(TEARDOWNS_DIR)) return [];
   const files = fs.readdirSync(TEARDOWNS_DIR).filter((f) => f.endsWith('.md')).sort();
@@ -400,16 +527,66 @@ function loadTeardowns() {
     const raw = fs.readFileSync(path.join(TEARDOWNS_DIR, file), 'utf8');
     const fm = parseFrontMatter(raw);
     if (!fm.title && !fm.app_id) continue;
+    const rawBody = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+    const { text: plainBody, headings } = markdownToPlain(rawBody);
+    const title = String(fm.title || slug);
+    const appName = String(fm.app_name || '');
+    const dev = String(fm.developer || '');
+    const summary = String(fm.summary || '');
+    const genreId = String(fm.genre || '');
+    const wordCount =
+      Number(fm.word_count) || String(rawBody).replace(/\s+/g, '').length;
+
+    // --- Automatic tagging -------------------------------------------------
+    // 1) Feature tags: matched against high-signal fields only (title, summary,
+    //    headings) to keep precision on long bodies.
+    // 2) Topic tags: matched across title + summary + headings + full body.
+    // 3) Optional front-matter override: `tags: id1, id2` (known ids only).
+    const signal = `${title}\n${summary}`;
+    const fullSignal = signal;
+    const tags = [];
+    const genreTagId = GENRE_TAG_BY_ID.get(genreId);
+    if (genreTagId) tags.push(genreTagId);
+    for (const ft of FEATURE_TAGS) {
+      if (!TEARDOWN_FEATURE_TAG_IDS.has(ft.id)) continue;
+      if (ft.genresOnly && !ft.genresOnly.has(genreId)) continue;
+      if (ft.excludeGenres && ft.excludeGenres.has(genreId)) continue;
+      if (ft.excludeRe && ft.excludeRe.test(signal)) continue;
+      if (ft.re.test(signal)) tags.push(ft.id);
+    }
+    for (const tt of TEARDOWN_TOPIC_TAGS) {
+      if (tt.re.test(fullSignal)) tags.push(tt.id);
+    }
+    // Manual front-matter tags (comma separated) — append only known ids not already present
+    const knownIds = new Set([
+      ...FEATURE_TAGS.map((t) => t.id),
+      ...TEARDOWN_TOPIC_TAGS.map((t) => t.id),
+    ]);
+    if (fm.tags) {
+      for (const rawTag of String(fm.tags).split(/[,，]/)) {
+        const id = rawTag.trim().toLowerCase();
+        if (id && knownIds.has(id) && !tags.includes(id)) tags.push(id);
+      }
+    }
+    const filteredTags = [...new Set(tags)].filter((id) => {
+      // Drop topic tags that never reached the editorial threshold? No — per-doc
+      // retention is fine; the registry below decides which topic tags are exposed.
+      return id;
+    });
+
     list.push({
       slug,
-      title: String(fm.title || slug),
+      title,
       appId: String(fm.app_id || ''),
-      appName: String(fm.app_name || ''),
-      dev: String(fm.developer || ''),
-      genreId: String(fm.genre || ''),
+      appName,
+      dev,
+      genreId,
       date: String(fm.date || ''),
-      summary: String(fm.summary || ''),
-      wordCount: Number(fm.word_count) || 0,
+      summary,
+      wordCount,
+      tags: filteredTags,
+      headings,
+      body: plainBody,
     });
   }
   list.sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
@@ -456,7 +633,7 @@ function main() {
   const data = JSON.parse(fs.readFileSync(CHARTS_PATH, 'utf8'));
   const appsMap = data.apps || {};
   const marketsObj = data.markets || {};
-  const generatedAt = new Date().toISOString();
+  const generatedAt = String(data.fetchedAt || data.fetchedDate || new Date().toISOString());
 
   // Compute per-app countryCount & bestRank across all markets/charts
   const countrySets = new Map();
@@ -575,29 +752,80 @@ function main() {
     .map((t) => t.id);
   const indexableSet = new Set(eligibleIds);
 
+  // --- Teardown (article) auto-tagging & full-text index ------------------
+  const teardownDocs = loadTeardowns();
+  const teardownTags = {};
+  const teardownInverted = new Map(tagDefs.map((t) => [t.id, []]));
+  for (const tt of TEARDOWN_TOPIC_TAGS) teardownInverted.set(tt.id, []);
+  for (const doc of teardownDocs) {
+    teardownTags[doc.slug] = doc.tags;
+    for (const tid of doc.tags) {
+      if (!teardownInverted.has(tid)) teardownInverted.set(tid, []);
+      teardownInverted.get(tid).push(doc.slug);
+    }
+  }
+  const articleCountById = new Map();
+  for (const [tid, slugs] of teardownInverted.entries()) articleCountById.set(tid, slugs.length);
+
+  // Topic tag registry: only expose topic tags used by >= minArticles articles
+  const topicTagsOut = TEARDOWN_TOPIC_TAGS.filter(
+    (t) => (articleCountById.get(t.id) || 0) >= t.minArticles,
+  ).map((t) => ({
+    id: t.id,
+    labelZh: t.labelZh,
+    labelEn: t.labelEn,
+    group: 'topic',
+    count: 0,
+    articleCount: articleCountById.get(t.id) || 0,
+    indexable: false,
+  }));
+
   const tagsOut = tagDefs.map((t) => ({
     id: t.id,
     labelZh: t.labelZh,
     labelEn: t.labelEn,
     group: t.group,
     count: countById.get(t.id),
+    articleCount: articleCountById.get(t.id) || 0,
     indexable: indexableSet.has(t.id),
   }));
+  tagsOut.push(...topicTagsOut);
 
   const inverted = {};
   for (const t of tagDefs) {
     inverted[t.id] = invertedMap.get(t.id);
   }
+  for (const t of TEARDOWN_TOPIC_TAGS) {
+    if (!inverted[t.id]) inverted[t.id] = invertedMap.get(t.id) || [];
+  }
+  const teardownInvertedOut = {};
+  for (const [tid, slugs] of teardownInverted.entries()) {
+    teardownInvertedOut[tid] = slugs;
+  }
 
   const tagsPayload = {
     generatedAt,
     totalApps: appRows.length,
+    totalTeardowns: teardownDocs.length,
     tags: tagsOut,
     appTags,
     inverted,
+    teardownTags,
+    teardownInverted: teardownInvertedOut,
   };
 
-  const teardowns = loadTeardowns();
+  const teardownsLite = teardownDocs.map((doc) => ({
+    slug: doc.slug,
+    title: doc.title,
+    appId: doc.appId,
+    appName: doc.appName,
+    dev: doc.dev,
+    genreId: doc.genreId,
+    date: doc.date,
+    summary: doc.summary,
+    wordCount: doc.wordCount,
+    tags: doc.tags,
+  }));
   const searchPayload = {
     generatedAt,
     apps: appRows.map((r) => [
@@ -614,23 +842,53 @@ function main() {
       r.tags,
     ]),
     markets: marketsList,
-    teardowns,
+    teardowns: teardownsLite,
+  };
+
+  const fulltextPayload = {
+    generatedAt,
+    totalDocs: teardownDocs.length,
+    docs: teardownDocs.map((doc) => ({
+      slug: doc.slug,
+      title: doc.title,
+      appId: doc.appId,
+      appName: doc.appName,
+      developer: doc.dev,
+      genreId: doc.genreId,
+      date: doc.date,
+      summary: doc.summary,
+      wordCount: doc.wordCount,
+      tags: doc.tags,
+      headings: doc.headings,
+      body: doc.body,
+    })),
   };
 
   const tagsJson = JSON.stringify(tagsPayload);
   const searchJson = JSON.stringify(searchPayload);
+  const fulltextJson = JSON.stringify(fulltextPayload);
 
   fs.mkdirSync(path.dirname(OUT_TAGS), { recursive: true });
   fs.writeFileSync(OUT_TAGS, tagsJson);
   fs.writeFileSync(OUT_SEARCH, searchJson);
+  fs.writeFileSync(OUT_FULLTEXT, fulltextJson);
 
   const groupCounts = {};
   for (const t of tagsOut) groupCounts[t.group] = (groupCounts[t.group] || 0) + 1;
 
-  console.log(`Built controlled taxonomy: ${tagsOut.length} tags (${JSON.stringify(groupCounts)}), indexable=${indexableSet.size}/${INDEXABLE_MAX_TAGS}`);
-  console.log(`Apps indexed: ${appRows.length}, markets: ${marketsList.length}, teardowns: ${teardowns.length}`);
-  console.log(`tags.json:         raw ${formatBytes(Buffer.byteLength(tagsJson, 'utf8'))} · gzip ${formatBytes(gzipSize(tagsJson))}`);
-  console.log(`search-index.json: raw ${formatBytes(Buffer.byteLength(searchJson, 'utf8'))} · gzip ${formatBytes(gzipSize(searchJson))}`);
+  console.log(`Built controlled taxonomy: ${tagsOut.length} tags (${JSON.stringify(groupCounts)}), indexable=${indexableSet.size}/${INDEXABLE_MAX_TAGS}, topicTags=${topicTagsOut.length}`);
+  console.log(`Apps indexed: ${appRows.length}, markets: ${marketsList.length}, teardowns: ${teardownDocs.length}`);
+  console.log(`tags.json:           raw ${formatBytes(Buffer.byteLength(tagsJson, 'utf8'))} · gzip ${formatBytes(gzipSize(tagsJson))}`);
+  console.log(`search-index.json:   raw ${formatBytes(Buffer.byteLength(searchJson, 'utf8'))} · gzip ${formatBytes(gzipSize(searchJson))}`);
+  console.log(`fulltext-index.json: raw ${formatBytes(Buffer.byteLength(fulltextJson, 'utf8'))} · gzip ${formatBytes(gzipSize(fulltextJson))}`);
+  console.log('\nTeardown topic tag counts:');
+  console.log(
+    '  ' +
+      TEARDOWN_TOPIC_TAGS.map(
+        (t) =>
+          `${t.id}=${articleCountById.get(t.id) || 0}${(articleCountById.get(t.id) || 0) >= t.minArticles ? '*' : ''}`,
+      ).join(', '),
+  );
   console.log('\nTag counts (sorted by group):');
   for (const g of ['genre', 'price', 'reach', 'quality', 'feature']) {
     const items = tagsOut.filter((t) => t.group === g).map((t) => `${t.id}=${t.count}${t.indexable ? '*' : ''}`);

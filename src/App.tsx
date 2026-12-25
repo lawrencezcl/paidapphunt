@@ -783,6 +783,7 @@ export default function App() {
             activeSlug={activeTeardownSlug}
             snapshot={snapshot}
             locale={locale}
+            tagsPayload={tagsPayload}
             onSelectSlug={(slug) => openTeardown(slug)}
             onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
           />
@@ -845,6 +846,9 @@ export default function App() {
             </a>
             <a href="/tag/" className="hover:underline">
               {locale === 'zh' ? '场景标签' : 'Tags'}
+            </a>
+            <a href="/analytics/" className="hover:underline">
+              {locale === 'zh' ? '阅读与搜索分析' : 'Analytics'}
             </a>
             <a href="/submit" className="hover:underline">
               {locale === 'zh' ? '提交收录' : 'Submit'}

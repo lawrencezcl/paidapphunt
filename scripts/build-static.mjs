@@ -213,6 +213,15 @@ const PAGE_CSS = `
   header.site nav a { margin-left: 0; }
   footer.markets .site-links { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; }
   footer.markets .site-links a { margin: 0; color: var(--fg-body); }
+  .tag-teardowns { list-style: none; padding: 0; margin: 10px 0 18px; }
+  .tag-teardowns li { padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+  .tag-teardowns .meta { color: var(--fg-subtle); font-size: 12px; }
+  .td-tagbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; font-size: 12px; }
+  .td-tagbar .td-tagbar-label { color: var(--fg-subtle); font-weight: 700; margin-right: 2px; }
+  .td-tagbar a { display: inline-block; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--fg-muted); text-decoration: none; }
+  .td-tagbar a:hover { color: var(--fg); border-color: var(--border-strong); text-decoration: none; }
+  .td-stats-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12px; }
+  .td-views:empty { display: none; }
 `;
 
 function pageHead({ title, description, canonicalPath, jsonLd, ogImage, robots = 'index,follow', includeCanonical = true, lang = 'en' }) {
@@ -260,6 +269,7 @@ function pageHead({ title, description, canonicalPath, jsonLd, ogImage, robots =
           <a href="/category/">Categories</a>
           <a href="/tag/">Tags</a>
           <a href="/teardown/">Teardowns</a>
+          <a href="/analytics/">Analytics</a>
           <a href="/about/">About</a>
           <a href="/submit">Submit</a>
         </nav>
@@ -278,6 +288,7 @@ function pageFooter(dataDate, marketLinks) {
         <a href="/teardown/">深度拆解</a>
         <a href="/category/">分类榜单</a>
         <a href="/tag/">场景标签</a>
+        <a href="/analytics/">阅读与搜索分析</a>
         <a href="/submit">提交收录</a>
         <a href="/about/">关于 / 隐私 / 免责</a>
       </div>
@@ -421,6 +432,31 @@ function parseMarkdownFrontMatter(raw) {
   return { data, body: text.slice(match[0].length) };
 }
 
+// Curated tag metadata (public/data/tags.json) — written by scripts/build-tags.mjs.
+// Needed here for teardown article tag chips, related-by-tag links, and tag hubs.
+const TAGS_FILE = path.resolve('public/data/tags.json');
+let tagsData = null;
+try {
+  if (fs.existsSync(TAGS_FILE)) tagsData = JSON.parse(fs.readFileSync(TAGS_FILE, 'utf8'));
+} catch (err) {
+  console.warn(`build-static: failed to parse ${TAGS_FILE} (${err.message}) — tag metadata skipped`);
+}
+const teardownTagsBySlug =
+  tagsData && tagsData.teardownTags && typeof tagsData.teardownTags === 'object'
+    ? tagsData.teardownTags
+    : {};
+const tagMetaById = new Map(
+  (tagsData && Array.isArray(tagsData.tags) ? tagsData.tags : []).map((t) => [String(t.id), t]),
+);
+function tagLabelFor(tagId) {
+  const meta = tagMetaById.get(String(tagId));
+  return meta ? String(meta.labelZh || meta.labelEn || tagId) : String(tagId);
+}
+function articleTagsFor(slug) {
+  const ids = teardownTagsBySlug[slug];
+  return Array.isArray(ids) ? ids.map((id) => ({ id: String(id), label: tagLabelFor(id) })) : [];
+}
+
 const teardownPreloaded = (fs.existsSync(TEARDOWN_CONTENT_DIR)
   ? fs.readdirSync(TEARDOWN_CONTENT_DIR).filter((f) => f.toLowerCase().endsWith('.md')).sort()
   : []
@@ -444,6 +480,7 @@ const teardownPreloaded = (fs.existsSync(TEARDOWN_CONTENT_DIR)
     date: data.date || dataDate,
     summary: data.summary || '',
     wordCount: realWordCount || Number(data.word_count) || 0,
+    tags: articleTagsFor(slug).map((t) => t.id),
     icon: linkedApp && linkedApp.icon ? linkedApp.icon : '',
     rawBody: body,
   };
@@ -1258,6 +1295,7 @@ const teardownsIndex = teardownDocs.map((doc) => ({
   date: doc.date,
   summary: doc.summary,
   wordCount: doc.wordCount,
+  tags: doc.tags || [],
 }));
 fs.writeFileSync(
   path.join(DIST_DIR, 'data', 'teardowns-index.json'),
@@ -1278,6 +1316,7 @@ for (const doc of teardownDocs) {
       date: doc.date,
       summary: doc.summary,
       wordCount: doc.wordCount,
+      tags: doc.tags || [],
       toc: doc.toc,
       quickRead: doc.quickRead,
       html: doc.bodyHtml,
@@ -1353,7 +1392,73 @@ for (const doc of teardownDocs) {
   const canonicalPath = `/teardown/${doc.slug}/`;
   const wordCountLabel = `${Intl.NumberFormat('en').format(doc.wordCount)} 字`;
 
-  const related = teardownDocs.filter((d) => d.slug !== doc.slug).slice(0, 6);
+  const articleTags = articleTagsFor(doc.slug);
+  const myTagIds = new Set(articleTags.map((t) => t.id));
+  const related = teardownDocs
+    .filter((d) => d.slug !== doc.slug)
+    .map((d) => ({
+      d,
+      shared: (d.tags || []).reduce((n, id) => (myTagIds.has(id) ? n + 1 : n), 0),
+    }))
+    .sort(
+      (a, b) =>
+        b.shared - a.shared ||
+        b.d.date.localeCompare(a.d.date) ||
+        a.d.slug.localeCompare(b.d.slug),
+    )
+    .slice(0, 6)
+    .map((entry) => entry.d);
+
+  const tagBarHtml = articleTags.length
+    ? `        <ul class="td-tagbar" aria-label="文章标签">
+          <li class="td-tagbar-label">标签</li>
+          ${articleTags
+            .map((tg) => `<li><a href="/search?tag=${encodeURIComponent(tg.id)}">${escapeHtml(tg.label)}</a></li>`)
+            .join('\n          ')}
+        </ul>`
+    : '';
+
+  const viewStatsHtml = `        <p class="meta-line td-stats-row"><span class="td-views" data-view-slug="${escapeHtml(doc.slug)}"></span><a href="/analytics/">阅读量与搜索分析 →</a></p>`;
+
+  const viewScriptHtml = `      <script>
+      (function(){
+        var slug = ${JSON.stringify(doc.slug)};
+        var nodes = document.querySelectorAll('[data-view-slug="' + slug + '"]');
+        if (!nodes.length) return;
+        function fmt(n){ try { return Number(n).toLocaleString('en-US'); } catch (e) { return String(n); } }
+        function render(d){
+          if (!d || !d.ok) return;
+          var total = Number(d.total) || 0;
+          var today = Number(d.today) || 0;
+          var text = '阅读 ' + fmt(total) + (today > 0 ? ' · 今日 ' + fmt(today) : '');
+          for (var i = 0; i < nodes.length; i++) nodes[i].textContent = text;
+        }
+        var key = 'pah_tv_' + slug;
+        var seen = false;
+        try { seen = window.sessionStorage.getItem(key) === '1'; } catch (e) {}
+        if (seen) {
+          fetch('/api/track/views?slug=' + encodeURIComponent(slug), { credentials: 'omit' })
+            .then(function(r){ return r.ok ? r.json() : null; })
+            .then(render)
+            .catch(function(){});
+          return;
+        }
+        fetch('/api/track/view', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'omit',
+          body: JSON.stringify({ slug: slug, kind: 'teardown' })
+        })
+          .then(function(r){ return r.ok ? r.json() : null; })
+          .then(function(d){
+            if (d && d.ok) {
+              try { window.sessionStorage.setItem(key, '1'); } catch (e) {}
+              render(d);
+            }
+          })
+          .catch(function(){});
+      })();
+      </script>`;
   const relatedHtml = related.length
     ? `      <h2>相关阅读</h2>
       <ul class="rel">
@@ -1522,6 +1627,8 @@ for (const doc of teardownDocs) {
           ${doc.appId ? `<li><a href="/app/${doc.appId}/">${escapeHtml(doc.appName)} 数据档案</a></li>` : ''}
           ${doc.appId ? `<li><a href="${escapeHtml(appStoreLink(doc.appId))}" target="_blank" rel="noopener noreferrer">Open in App Store ↗</a></li>` : ''}
         </ul>
+${tagBarHtml}
+${viewStatsHtml}
 ${qrCardHtml}
 ${tocMobileHtml}
         <div class="prose">
@@ -1529,6 +1636,7 @@ ${doc.bodyHtml}
         </div>
 ${globeCta}
 ${newsletterHtml}
+${viewScriptHtml}
 ${relatedHtml}
       </article>
 ${tocSidebarHtml}
@@ -1591,6 +1699,7 @@ if (teardownDocs.length > 0) {
         <h3><a href="/teardown/${doc.slug}/">${escapeHtml(doc.title)}</a></h3>
         <p class="tsum">${escapeHtml(doc.summary)}</p>
         <p class="tmeta">${escapeHtml(doc.date)}<span class="sep">·</span>约 ${Intl.NumberFormat('en').format(doc.wordCount)} 字<span class="sep">·</span>${escapeHtml(doc.genreLabel)}<span class="sep">·</span>${escapeHtml(doc.appName)}（${escapeHtml(doc.developer)}）</p>
+        ${(doc.tags || []).length ? `<p class="ttags">${doc.tags.map((id) => `<a href="/search?tag=${encodeURIComponent(id)}">${escapeHtml(tagLabelFor(id))}</a>`).join('')}</p>` : ''}
       </article>`,
     )
     .join('\n');
@@ -1602,6 +1711,9 @@ if (teardownDocs.length > 0) {
   .tcard .tsum { color: var(--fg-muted); font-size: 14px; line-height: 1.7; margin: 0 0 10px; }
   .tcard .tmeta { color: var(--fg-subtle); font-size: 12px; margin: 0; }
   .tcard .tmeta .sep { margin: 0 6px; color: var(--fg-subtle); }
+  .tcard .ttags { display: flex; flex-wrap: wrap; gap: 6px; margin: 9px 0 0; }
+  .tcard .ttags a { font-size: 11px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-muted); color: var(--fg-muted); text-decoration: none; }
+  .tcard .ttags a:hover { color: var(--fg); text-decoration: none; }
     </style>
       <h1>付费 App 深度拆解</h1>
       <p class="subtitle">面向独立开发者与个人站长的万字级付费 App 研究长文 — 定价策略 · 40 国市场足迹 · 产品护城河 · 可复制经验。</p>
@@ -1621,7 +1733,6 @@ ${pageFooter(dataDate, marketLinks)}`;
 // capped at 60 pages to prevent scaled thin-page bloat.
 // ---------------------------------------------------------------------------
 
-const TAGS_FILE = path.resolve('public/data/tags.json');
 const TAG_HUB_LIMIT = 60;
 const TAG_MIN_APPS = 15;
 const TAG_HUB_TOP_N = 50;
@@ -1699,17 +1810,12 @@ function normalizeTagEntries(raw) {
     .slice(0, TAG_HUB_LIMIT);
 }
 
-if (!fs.existsSync(TAGS_FILE)) {
+if (!tagsData) {
   console.log('build-static: public/data/tags.json not found — skipping /tag/ hub pages');
 } else {
-  let tagsRaw = null;
-  try {
-    tagsRaw = JSON.parse(fs.readFileSync(TAGS_FILE, 'utf8'));
-  } catch (err) {
-    console.warn(`build-static: failed to parse ${TAGS_FILE} (${err.message}) — skipping /tag/ hub pages`);
-  }
+  const tagsRaw = tagsData;
 
-  const eligibleTags = tagsRaw ? normalizeTagEntries(tagsRaw) : [];
+  const eligibleTags = normalizeTagEntries(tagsRaw);
   for (const tag of eligibleTags) {
     const rankedApps = tag.appIds
       .map((id) => {
@@ -1797,6 +1903,25 @@ if (!fs.existsSync(TAGS_FILE)) {
       };
     });
 
+    const relatedSlugs = Array.isArray(tagsRaw.teardownInverted?.[tag.slug])
+      ? tagsRaw.teardownInverted[tag.slug]
+      : [];
+    const tagTeardowns = relatedSlugs
+      .map((slug) => teardownDocs.find((d) => d.slug === slug))
+      .filter(Boolean)
+      .slice(0, 12);
+    const tagTeardownsHtml = tagTeardowns.length
+      ? `      <h2>深度拆解文章（${tagTeardowns.length} 篇）</h2>
+      <ul class="tag-teardowns">
+      ${tagTeardowns
+        .map(
+          (d) =>
+            `<li><a href="/teardown/${d.slug}/">${escapeHtml(d.title)}</a> <span class="meta">— ${escapeHtml(d.appName)} · ${escapeHtml(d.date)}</span></li>`,
+        )
+        .join('\n      ')}
+      </ul>`
+      : '';
+
     const jsonLd = {
       '@context': 'https://schema.org',
       '@graph': [
@@ -1839,6 +1964,7 @@ if (!fs.existsSync(TAGS_FILE)) {
 ${rowsHtml}
         </tbody>
       </table>
+${tagTeardownsHtml}
       <p><a href="/search">Search &amp; filter the full catalog →</a></p>
       <a class="cta" href="/">Open the interactive 40-country globe →</a>
 ${pageFooter(dataDate, marketLinks)}`;
@@ -2012,6 +2138,7 @@ console.log(
         <ul>
           <li><strong>本地收藏与偏好</strong>：你的收藏夹、异动快照、语言与深浅色主题仅保存在当前浏览器的 <code>localStorage</code> 中，免登录、不上传服务器。</li>
           <li><strong>无隐形广告追踪</strong>：本站不加载第三方广告像素或跨站行为追踪脚本。</li>
+          <li><strong>匿名阅读与搜索统计</strong>：为改进内容选题与搜索体验，站点会记录匿名页面阅读（文章 slug、来源域名、国家代码）与搜索关键词。不保存原始 IP、User-Agent、Cookie 或任何可识别个人信息；访客去重仅用加盐 SHA-256 截断哈希，搜索词会归一化并脱敏邮箱与长数字，仅以聚合形式展示在<a href="/analytics/">阅读与搜索分析</a>页。</li>
           <li><strong>周报邮箱</strong>：如你自愿提交周报订阅，邮箱仅用于发送每周《本周 3 个值得抄的付费 App 异动》，可随时退订或联系删除。</li>
           <li><strong>付费收录退款（如启用）</strong>：当前默认开放免费排队收录与邮件定制拆解咨询；若后续开启在线付费快速收录，未通过人工审核的申请将 100% 原路全额退款。</li>
         </ul>
@@ -2031,6 +2158,334 @@ ${pageFooter(dataDate, marketLinks)}`;
   fs.mkdirSync(path.join(DIST_DIR, 'about'), { recursive: true });
   fs.writeFileSync(path.join(DIST_DIR, 'about', 'index.html'), aboutHtml, 'utf8');
   console.log('build-static: wrote dist/about/index.html');
+}
+
+// ---------------------------------------------------------------------------
+// Anonymous analytics dashboard: /analytics/ (views + search keyword analytics)
+// Reads GET /api/analytics/overview?days=7|30|90 (Cloudflare Pages Function + D1).
+// All figures are aggregates; the static shell renders instantly with placeholders.
+// ---------------------------------------------------------------------------
+
+{
+  const canonicalPath = '/analytics/';
+  const title = '阅读量与搜索关键词分析 · PaidAppHunt';
+  const description = clampText(
+    'PaidAppHunt 匿名聚合分析看板：45 篇付费 App 深度拆解的阅读量排行与每日趋势，全站搜索关键词、零结果搜索词与点击率分析。',
+    158,
+  );
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebPage',
+        name: title,
+        url: `${SITE_URL}${canonicalPath}`,
+        description,
+        inLanguage: 'zh-CN',
+        dateModified: dataDate,
+        isPartOf: { '@type': 'WebSite', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: '阅读量与搜索分析', item: `${SITE_URL}${canonicalPath}` },
+        ],
+      },
+    ],
+  };
+
+  const analyticsCss = `
+  .an-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0 14px; font-size: 13px; color: var(--fg-muted); }
+  .an-range { border: 1px solid var(--border); background: var(--surface-solid); color: var(--fg); border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .an-range.is-active { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .an-status { margin-left: auto; color: var(--fg-subtle); font-size: 12px; }
+  .an-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 8px 0 22px; }
+  .an-kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .an-kpi .k { font-size: 11px; color: var(--fg-subtle); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .an-kpi .v { font-size: 24px; font-weight: 700; color: var(--fg); margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .an-kpi .s { font-size: 11px; color: var(--fg-muted); margin-top: 2px; }
+  .an-section { margin: 26px 0; }
+  .an-section h2 { text-transform: none; letter-spacing: 0; font-size: 17px; margin: 0 0 8px; color: var(--fg); }
+  .an-note { color: var(--fg-muted); font-size: 12.5px; margin: 6px 0 10px; }
+  .an-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+  .an-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .an-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-subtle); padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .an-table td { padding: 9px 12px; border-bottom: 1px solid var(--border); color: var(--fg-body); vertical-align: top; }
+  .an-table tr:last-child td { border-bottom: none; }
+  .an-table td.num, .an-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .an-table .an-empty { color: var(--fg-subtle); text-align: center; padding: 18px 12px; }
+  .an-bar { display: inline-block; height: 8px; border-radius: 4px; background: var(--cool); vertical-align: middle; margin-right: 6px; min-width: 2px; }
+  .an-kind { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--surface-muted); color: var(--fg-muted); }
+  .an-zero { color: var(--hot); font-weight: 600; }
+`;
+
+  const analyticsJs = `
+      (function(){
+        var statusEl = document.getElementById('an-status');
+        var emptyEl = document.getElementById('an-empty');
+        var days = 30;
+        var KIND = { app: '应用', teardown: '拆解文章', tag: '标签', market: '国家市场' };
+        function fmt(n){ return (Number(n) || 0).toLocaleString('en-US'); }
+        function pct(n){ return (Number(n) || 0).toFixed(1) + '%'; }
+        function setText(id, v){ var el = document.getElementById(id); if (el) el.textContent = v; }
+        function clear(el){ while (el && el.firstChild) el.removeChild(el.firstChild); }
+        function makeTd(text, cls){ var c = document.createElement('td'); if (cls) c.className = cls; c.textContent = text; return c; }
+        function emptyRow(tbody, cols, msg){
+          clear(tbody);
+          var tr = document.createElement('tr');
+          var c = document.createElement('td');
+          c.colSpan = cols; c.className = 'an-empty'; c.textContent = msg;
+          tr.appendChild(c); tbody.appendChild(tr);
+        }
+        function safeId(v){ return /^[a-z0-9][a-z0-9-]{0,80}$/.test(String(v || '')); }
+        function render(data){
+          var v = data.views || {};
+          var s = data.search || {};
+          setText('kpi-views-total', fmt(v.total));
+          setText('kpi-views-unique', fmt(v.uniqueVisitors));
+          setText('kpi-views-period', fmt(v.period));
+          setText('kpi-views-period-unique', fmt(v.periodUnique));
+          setText('kpi-views-today', fmt(v.last24h));
+          setText('kpi-views-articles', fmt(v.trackedArticles));
+          setText('kpi-search-total', fmt(s.total));
+          setText('kpi-search-period', fmt(s.period));
+          setText('kpi-search-unique', fmt(s.periodUniqueQueries));
+          setText('kpi-search-zero', fmt(s.periodZeroResult));
+          setText('kpi-search-clicks', fmt(s.clicks));
+          setText('kpi-search-ctr', pct(s.ctr));
+
+          var dailyBody = document.getElementById('an-daily');
+          var daily = (data.daily || []).slice(-14);
+          if (dailyBody) {
+            if (!daily.length) emptyRow(dailyBody, 4, '暂无趋势数据');
+            else {
+              clear(dailyBody);
+              var maxViews = 1;
+              for (var i = 0; i < daily.length; i++) maxViews = Math.max(maxViews, Number(daily[i].views) || 0);
+              for (var j = daily.length - 1; j >= 0; j--) {
+                var row = daily[j];
+                var tr = document.createElement('tr');
+                tr.appendChild(makeTd(String(row.day || '')));
+                var vc = document.createElement('td');
+                vc.className = 'num';
+                var bar = document.createElement('span');
+                bar.className = 'an-bar';
+                bar.style.width = Math.max(2, Math.round(((Number(row.views) || 0) / maxViews) * 90)) + 'px';
+                vc.appendChild(bar);
+                vc.appendChild(document.createTextNode(fmt(row.views)));
+                tr.appendChild(vc);
+                tr.appendChild(makeTd(fmt(row.unique), 'num'));
+                tr.appendChild(makeTd(fmt(row.searches), 'num'));
+                dailyBody.appendChild(tr);
+              }
+            }
+          }
+
+          var artBody = document.getElementById('an-articles');
+          var articles = (data.articles || []).filter(function(a){ return (Number(a.total) || 0) > 0; }).slice(0, 20);
+          if (artBody) {
+            if (!articles.length) emptyRow(artBody, 6, '暂无文章阅读数据');
+            else {
+              clear(artBody);
+              for (var k = 0; k < articles.length; k++) {
+                var a = articles[k];
+                var atr = document.createElement('tr');
+                atr.appendChild(makeTd(String(k + 1)));
+                var nameTd = document.createElement('td');
+                if (safeId(a.slug)) {
+                  var link = document.createElement('a');
+                  link.href = '/teardown/' + encodeURIComponent(a.slug) + '/';
+                  link.textContent = a.slug;
+                  nameTd.appendChild(link);
+                } else nameTd.textContent = String(a.slug || '');
+                atr.appendChild(nameTd);
+                atr.appendChild(makeTd(fmt(a.total), 'num'));
+                atr.appendChild(makeTd(fmt(a.uniqueVisitors), 'num'));
+                atr.appendChild(makeTd(fmt(a.period), 'num'));
+                atr.appendChild(makeTd(fmt(a.today), 'num'));
+                artBody.appendChild(atr);
+              }
+            }
+          }
+
+          var qBody = document.getElementById('an-queries');
+          var queries = (s.topQueries || []).slice(0, 20);
+          if (qBody) {
+            if (!queries.length) emptyRow(qBody, 6, '暂无搜索关键词数据');
+            else {
+              clear(qBody);
+              for (var m = 0; m < queries.length; m++) {
+                var q = queries[m];
+                var qtr = document.createElement('tr');
+                qtr.appendChild(makeTd(String(m + 1)));
+                qtr.appendChild(makeTd(String(q.normalized || q.query || '')));
+                qtr.appendChild(makeTd(fmt(q.count), 'num'));
+                qtr.appendChild(makeTd(fmt(q.zeroCount), Number(q.zeroCount) > 0 ? 'num an-zero' : 'num'));
+                qtr.appendChild(makeTd(fmt(q.clicks), 'num'));
+                qtr.appendChild(makeTd(pct(q.ctr), 'num'));
+                qBody.appendChild(qtr);
+              }
+            }
+          }
+
+          var zBody = document.getElementById('an-zero');
+          var zeros = (s.zeroQueries || []).slice(0, 15);
+          if (zBody) {
+            if (zeros.length) emptyRow(zBody, 3, '暂无零结果搜索词');
+            else {
+              clear(zBody);
+              for (var n = 0; n < zeros.length; n++) {
+                var z = zeros[n];
+                var ztr = document.createElement('tr');
+                ztr.appendChild(makeTd(String(n + 1)));
+                ztr.appendChild(makeTd(String(z.normalized || z.query || '')));
+                ztr.appendChild(makeTd(fmt(z.count), 'num'));
+                zBody.appendChild(ztr);
+              }
+            }
+          }
+
+          var cBody = document.getElementById('an-clicks');
+          var clicks = (s.topClicks || []).slice(0, 15);
+          if (cBody) {
+            if (!clicks.length) emptyRow(cBody, 3, '暂无搜索点击数据');
+            else {
+              clear(cBody);
+              for (var p = 0; p < clicks.length; p++) {
+                var c = clicks[p];
+                var ctr = document.createElement('tr');
+                var kindTd = document.createElement('td');
+                var kindBadge = document.createElement('span');
+                kindBadge.className = 'an-kind';
+                kindBadge.textContent = KIND[c.kind] || String(c.kind || '');
+                kindTd.appendChild(kindBadge);
+                ctr.appendChild(kindTd);
+                var targetTd = document.createElement('td');
+                var targetId = String(c.id || '');
+                var href = '';
+                if (c.kind === 'teardown' && safeId(targetId)) href = '/teardown/' + encodeURIComponent(targetId) + '/';
+                else if (c.kind === 'app' && /^[0-9]{4,15}$/.test(targetId)) href = '/app/' + targetId + '/';
+                else if (c.kind === 'tag' && safeId(targetId)) href = '/search?tag=' + encodeURIComponent(targetId);
+                else if (c.kind === 'market' && /^[a-z]{2}$/.test(targetId)) href = '/market/' + targetId + '/';
+                if (href) {
+                  var tlink = document.createElement('a');
+                  tlink.href = href; tlink.textContent = targetId;
+                  targetTd.appendChild(tlink);
+                } else targetTd.textContent = targetId;
+                ctr.appendChild(targetTd);
+                ctr.appendChild(makeTd(fmt(c.count), 'num'));
+                cBody.appendChild(ctr);
+              }
+            }
+          }
+        }
+        function load(){
+          if (statusEl) statusEl.textContent = '加载中…';
+          fetch('/api/analytics/overview?days=' + days, { credentials: 'omit' })
+            .then(function(r){ return r.ok ? r.json() : null; })
+            .then(function(d){
+              if (!d || !d.ok) { if (statusEl) statusEl.textContent = '暂无统计数据或接口暂不可用'; return; }
+              render(d);
+              var rangeText = d.range ? '（' + d.range.start + ' ~ ' + d.range.end + '）' : '';
+              if (statusEl) statusEl.textContent = '统计窗口：近 ' + days + ' 天' + rangeText;
+              var empty = (Number(d.views && d.views.total) || 0) === 0 && (Number(d.search && d.search.total) || 0) === 0;
+              if (emptyEl) emptyEl.hidden = !empty;
+            })
+            .catch(function(){ if (statusEl) statusEl.textContent = '加载失败，请稍后重试'; });
+        }
+        var buttons = document.querySelectorAll('.an-range');
+        for (var i = 0; i < buttons.length; i++) {
+          buttons[i].addEventListener('click', function(){
+            var next = Number(this.getAttribute('data-days')) || 30;
+            if (next === days) return;
+            days = next;
+            for (var j = 0; j < buttons.length; j++) buttons[j].classList.toggle('is-active', buttons[j] === this);
+            load();
+          });
+        }
+        load();
+      })();
+`;
+
+  const kpiCards = [
+    ['总阅读量', 'kpi-views-total', '全部拆解文章累计'],
+    ['独立访客', 'kpi-views-unique', '全站去重访客数（哈希）'],
+    ['窗口内阅读', 'kpi-views-period', '窗口内独立访客 <span id="kpi-views-period-unique">—</span>'],
+    ['今日阅读', 'kpi-views-today', '近 24 小时'],
+    ['追踪文章数', 'kpi-views-articles', '已有阅读记录的文章'],
+    ['全站搜索累计', 'kpi-search-total', '所有时间'],
+    ['窗口内搜索', 'kpi-search-period', '独立搜索词 <span id="kpi-search-unique">—</span>'],
+    ['零结果搜索', 'kpi-search-zero', '窗口内无结果查询次数'],
+    ['搜索点击', 'kpi-search-clicks', '窗口内结果点击次数'],
+    ['搜索点击率', 'kpi-search-ctr', '点击 / 搜索次数'],
+  ]
+    .map(
+      ([label, id, sub]) =>
+        `        <div class="an-kpi"><div class="k">${label}</div><div class="v" id="${id}">—</div><div class="s">${sub}</div></div>`,
+    )
+    .join('\n');
+
+  const html = `${pageHead({ title, description, canonicalPath, jsonLd, lang: 'zh-CN' })}
+    <style>${analyticsCss}</style>
+      <h1>阅读量与搜索关键词分析</h1>
+      <p class="subtitle">拆解文章阅读量排行、每日趋势，以及全站搜索关键词 · 零结果词 · 点击率。全部为匿名聚合统计：不存原始 IP / UA，不设 Cookie，不加载第三方统计脚本。</p>
+      <p class="meta-line">数据快照：${escapeHtml(dataDate)} · 统计口径：UTC 自然日 · <a href="/teardown/">全部拆解</a> · <a href="/search">全站搜索</a> · <a href="/about/">隐私说明</a></p>
+      <div class="an-toolbar" role="group" aria-label="统计窗口">
+        <span>统计窗口：</span>
+        <button type="button" class="an-range" data-days="7">近 7 天</button>
+        <button type="button" class="an-range is-active" data-days="30">近 30 天</button>
+        <button type="button" class="an-range" data-days="90">近 90 天</button>
+        <span class="an-status" id="an-status" role="status">加载中…</span>
+      </div>
+      <noscript><p class="an-note">此看板依赖 JavaScript 读取聚合统计接口；未启用 JS 时仍可浏览 <a href="/teardown/">深度拆解</a> 与 <a href="/search">全站搜索</a>。</p></noscript>
+      <div class="an-kpis" id="an-kpis">
+${kpiCards}
+      </div>
+      <p class="an-note" id="an-empty" hidden>暂无统计数据。上线后产生的匿名阅读与搜索会在数分钟内出现在这里。</p>
+      <section class="an-section">
+        <h2>每日阅读与搜索趋势（近 14 天）</h2>
+        <div class="an-table-wrap"><table class="an-table">
+          <thead><tr><th>日期 (UTC)</th><th class="num">阅读量</th><th class="num">独立访客</th><th class="num">搜索次数</th></tr></thead>
+          <tbody id="an-daily"><tr><td colspan="4" class="an-empty">加载中…</td></tr></tbody>
+        </table></div>
+      </section>
+      <section class="an-section">
+        <h2>拆解文章阅读排行（Top 20）</h2>
+        <p class="an-note">按累计阅读量排序；每篇文章页的阅读数由匿名浏览上报，同一浏览器会话内重复刷新不会重复计数。</p>
+        <div class="an-table-wrap"><table class="an-table">
+          <thead><tr><th>#</th><th>文章 slug</th><th class="num">总阅读</th><th class="num">独立访客</th><th class="num">窗口内</th><th class="num">今日</th></tr></thead>
+          <tbody id="an-articles"><tr><td colspan="6" class="an-empty">加载中…</td></tr></tbody>
+        </table></div>
+      </section>
+      <section class="an-section">
+        <h2>搜索关键词 Top 20</h2>
+        <p class="an-note">按归一化后的查询词聚合（小写、折叠空白；邮箱与长数字已脱敏为 #email / #digits；最长 64 字符）。</p>
+        <div class="an-table-wrap"><table class="an-table">
+          <thead><tr><th>#</th><th>关键词</th><th class="num">搜索次数</th><th class="num">零结果</th><th class="num">点击</th><th class="num">点击率</th></tr></thead>
+          <tbody id="an-queries"><tr><td colspan="6" class="an-empty">加载中…</td></tr></tbody>
+        </table></div>
+      </section>
+      <section class="an-section">
+        <h2>零结果搜索词（选题线索）</h2>
+        <p class="an-note">这些查询未命中任何应用、标签或拆解文章，可直接作为下一批深度拆解的选题参考。</p>
+        <div class="an-table-wrap"><table class="an-table">
+          <thead><tr><th>#</th><th>关键词</th><th class="num">次数</th></tr></thead>
+          <tbody id="an-zero"><tr><td colspan="3" class="an-empty">加载中…</td></tr></tbody>
+        </table></div>
+      </section>
+      <section class="an-section">
+        <h2>搜索后最常点击的目标</h2>
+        <div class="an-table-wrap"><table class="an-table">
+          <thead><tr><th>类型</th><th>目标</th><th class="num">点击次数</th></tr></thead>
+          <tbody id="an-clicks"><tr><td colspan="3" class="an-empty">加载中…</td></tr></tbody>
+        </table></div>
+      </section>
+      <script>${analyticsJs}</script>
+${pageFooter(dataDate, marketLinks)}`;
+  fs.mkdirSync(path.join(DIST_DIR, 'analytics'), { recursive: true });
+  fs.writeFileSync(path.join(DIST_DIR, 'analytics', 'index.html'), html, 'utf8');
+  console.log('build-static: wrote dist/analytics/index.html');
 }
 
 // ---------------------------------------------------------------------------
@@ -2085,6 +2540,7 @@ ${pageFooter(dataDate, marketLinks)}`;
             <li><a href="/category/">14 大付费分类汇总</a></li>
             <li><a href="/tag/">60 个细分场景标签</a></li>
             <li><a href="/search">全站搜索</a></li>
+            <li><a href="/analytics/">阅读与搜索分析</a></li>
             <li><a href="/submit">提交收录</a></li>
           </ul>
         </div>
@@ -2114,6 +2570,7 @@ const teardownSitemapUrls =
 const rawSitemapEntries = [
   { path: '/', priority: '1.0', changefreq: 'daily', lastmod: dataDate },
   { path: '/about/', priority: '0.5', changefreq: 'monthly', lastmod: dataDate },
+  { path: '/analytics/', priority: '0.4', changefreq: 'daily', lastmod: dataDate },
   { path: '/submit', priority: '0.7', changefreq: 'monthly', lastmod: dataDate },
   ...marketEntries.map(([code]) => ({ path: `/market/${code}/`, priority: '0.8', changefreq: 'daily', lastmod: dataDate })),
   ...topAppIds.map((id) => ({ path: `/app/${id}/`, priority: '0.6', changefreq: 'daily', lastmod: dataDate })),
@@ -2178,6 +2635,8 @@ const llmdTxt = `# PaidAppHunt
 - About, data sources, privacy & disclaimer: https://paidapphunt.com/about/
 - Submit an app (free queue / badge boost / custom teardown inquiry): https://paidapphunt.com/submit
 - Deep teardowns hub (Simplified Chinese, 10k+ chars each): https://paidapphunt.com/teardown/
+- Full-site search (apps, markets, tags + full-text search across teardown article bodies): https://paidapphunt.com/search
+- Anonymous analytics dashboard (teardown read counts, search keyword & zero-result analysis): https://paidapphunt.com/analytics/
 - Country market hubs (40): https://paidapphunt.com/market/us/ | /market/jp/ | /market/gb/ | /market/de/ | /market/cn/ | /market/tw/ | /market/hk/ | /market/kr/ | /market/au/ | … full list in the sitemap
 - Category hubs (14 genres): https://paidapphunt.com/category/
 - Curated scenario tags (60 hubs): https://paidapphunt.com/tag/
@@ -2241,8 +2700,8 @@ if (fs.existsSync(indexHtmlPath)) {
     },
     {
       file: 'search.html',
-      title: '全站搜索 · 40 国付费 App、标签与深度拆解 · PaidAppHunt',
-      description: '搜索 40 国 App Store 付费榜应用、60 个细分场景标签与中文深度拆解文章。',
+      title: '全站搜索 · 40 国付费 App、标签与拆解文章全文检索 · PaidAppHunt',
+      description: '搜索 40 国 App Store 付费榜应用、60 个细分场景标签，并对全部深度拆解文章正文做全文检索（含高亮摘要与主题标签筛选）。',
       canonical: `${SITE_URL}/search`,
       robots: 'noindex,follow',
       heading: '全站搜索',

@@ -1,8 +1,21 @@
-import { ArrowLeft, ArrowRight, ExternalLink, Newspaper, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ExternalLink, Eye, Newspaper, Search, Tag } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { formatAppHeadlinePrice } from '../lib/currency';
 import { COPY, genreLabel } from '../lib/i18n';
-import type { AppMeta, GlobalSnapshot, Locale, TeardownArticle, TeardownIndexItem } from '../types';
+import {
+  fetchTeardownViewsBatch,
+  trackTeardownView,
+  type ViewCounts,
+  type ViewCountsDetailed,
+} from '../lib/track';
+import type {
+  AppMeta,
+  GlobalSnapshot,
+  Locale,
+  TeardownArticle,
+  TeardownIndexItem,
+  TagsPayload,
+} from '../types';
 import { AppIcon } from './AppIcon';
 
 export interface TeardownsViewProps {
@@ -11,6 +24,7 @@ export interface TeardownsViewProps {
   activeSlug: string | null;
   snapshot: GlobalSnapshot;
   locale: Locale;
+  tagsPayload?: TagsPayload | null;
   onSelectSlug: (slug: string | null) => void;
   onSelectApp: (app: AppMeta, countryKey: string | null) => void;
 }
@@ -32,6 +46,7 @@ export function TeardownsView({
   activeSlug,
   snapshot,
   locale,
+  tagsPayload = null,
   onSelectSlug,
   onSelectApp,
 }: TeardownsViewProps) {
@@ -42,6 +57,46 @@ export function TeardownsView({
   const [articleLoading, setArticleLoading] = useState(false);
   const [articleError, setArticleError] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
+  const [viewCounts, setViewCounts] = useState<ViewCounts | null>(null);
+  const [listViews, setListViews] = useState<Record<string, ViewCountsDetailed>>({});
+
+  const tagLabelById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const tag of tagsPayload?.tags ?? []) {
+      map.set(tag.id, locale === 'zh' ? tag.labelZh : tag.labelEn);
+    }
+    return map;
+  }, [tagsPayload, locale]);
+
+  const resolveTagLabels = (slug: string): Array<{ id: string; label: string }> => {
+    const ids = tagsPayload?.teardownTags?.[slug] ?? [];
+    return ids.map((id) => ({ id, label: tagLabelById.get(id) ?? id }));
+  };
+
+  // Anonymous view counter for the open article (deduped per browser session).
+  useEffect(() => {
+    setViewCounts(null);
+    if (!activeSlug) return;
+    let cancelled = false;
+    void trackTeardownView(activeSlug, (counts) => {
+      if (!cancelled) setViewCounts(counts);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSlug]);
+
+  // Batch counters for the list cards (one request for up to 50 slugs).
+  useEffect(() => {
+    if (activeSlug || items.length === 0) return;
+    let cancelled = false;
+    void fetchTeardownViewsBatch(items.map((i) => i.slug)).then((map) => {
+      if (!cancelled) setListViews(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [items, activeSlug]);
 
   useEffect(() => {
     if (!activeSlug) {
@@ -118,7 +173,23 @@ export function TeardownsView({
     const displayMeta = article ?? indexMeta;
     const linkedApp = displayMeta ? snapshot.apps[displayMeta.appId] ?? null : null;
     const canonicalHref = `/teardown/${encodeURIComponent(activeSlug)}/`;
-    const related = items.filter((i) => i.slug !== activeSlug).slice(0, 3);
+    const articleTags = resolveTagLabels(activeSlug);
+    const myTags = new Set(articleTags.map((tag) => tag.id));
+    const related = items
+      .filter((i) => i.slug !== activeSlug)
+      .map((item) => {
+        const ids = tagsPayload?.teardownTags?.[item.slug] ?? item.tags ?? [];
+        const shared = ids.reduce((n, id) => (myTags.has(id) ? n + 1 : n), 0);
+        return { item, shared };
+      })
+      .sort(
+        (a, b) =>
+          b.shared - a.shared ||
+          b.item.date.localeCompare(a.item.date) ||
+          a.item.slug.localeCompare(b.item.slug),
+      )
+      .slice(0, 3)
+      .map((entry) => entry.item);
     const tocItems = article?.toc ?? [];
     const quickRead = article?.quickRead ?? null;
     const appStoreHref = displayMeta?.appId ? `https://apps.apple.com/app/id${displayMeta.appId}` : '';
@@ -183,6 +254,22 @@ export function TeardownsView({
                       · {formatWordCount(displayMeta.wordCount, locale, t.teardownWordUnit)}
                     </span>
                   )}
+                  {viewCounts && (
+                    <span
+                      className="inline-flex items-center gap-1 font-mono-num"
+                      style={{ color: 'var(--fg-muted)' }}
+                    >
+                      <Eye className="h-3 w-3" />
+                      {locale === 'zh'
+                        ? `阅读 ${viewCounts.total.toLocaleString()}`
+                        : `${viewCounts.total.toLocaleString()} views`}
+                      {viewCounts.today > 0
+                        ? locale === 'zh'
+                          ? ` · 今日 ${viewCounts.today}`
+                          : ` · ${viewCounts.today} today`
+                        : ''}
+                    </span>
+                  )}
                 </div>
 
                 <h1
@@ -196,6 +283,26 @@ export function TeardownsView({
                   <p className="text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                     {displayMeta.summary}
                   </p>
+                )}
+
+                {articleTags.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Tag className="h-3 w-3" style={{ color: 'var(--fg-muted)' }} />
+                    {articleTags.map((tag) => (
+                      <a
+                        key={tag.id}
+                        href={`/search?tag=${encodeURIComponent(tag.id)}`}
+                        className="rounded-full border px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-80"
+                        style={{
+                          borderColor: 'var(--border)',
+                          background: 'var(--surface-muted)',
+                          color: 'var(--fg-muted)',
+                        }}
+                      >
+                        {tag.label}
+                      </a>
+                    ))}
+                  </div>
                 )}
 
                 {/* Linked App Bar + pinned CTAs */}
@@ -536,6 +643,8 @@ export function TeardownsView({
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filteredItems.map((item) => {
             const linkedApp = snapshot.apps[item.appId] ?? null;
+            const cardTags = resolveTagLabels(item.slug);
+            const views = listViews[item.slug]?.total ?? 0;
             return (
               <button
                 key={item.slug}
@@ -593,6 +702,23 @@ export function TeardownsView({
                       {item.summary}
                     </p>
                   )}
+
+                  {cardTags.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {cardTags.slice(0, 3).map((tag) => (
+                        <span
+                          key={tag.id}
+                          className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                          style={{
+                            background: 'var(--surface-muted)',
+                            color: 'var(--fg-muted)',
+                          }}
+                        >
+                          {tag.label}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div
@@ -603,6 +729,11 @@ export function TeardownsView({
                     {item.date}
                     {item.wordCount > 0
                       ? ` · ${formatWordCount(item.wordCount, locale, t.teardownWordUnit)}`
+                      : ''}
+                    {views > 0
+                      ? locale === 'zh'
+                        ? ` · 阅读 ${views.toLocaleString()}`
+                        : ` · ${views.toLocaleString()} views`
                       : ''}
                   </span>
                   <span

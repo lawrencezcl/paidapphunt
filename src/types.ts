@@ -140,6 +140,8 @@ export interface TeardownIndexItem {
   date: string;
   summary: string;
   wordCount: number;
+  /** Auto-assigned tag ids (genre / feature / topic) from scripts/build-tags.mjs */
+  tags?: string[];
 }
 
 export interface TeardownTocItem {
@@ -164,15 +166,22 @@ export interface TagMeta {
   id: string;
   labelZh: string;
   labelEn: string;
-  group: 'genre' | 'price' | 'reach' | 'quality' | 'feature';
+  group: 'genre' | 'price' | 'reach' | 'quality' | 'feature' | 'topic';
   count: number;
   indexable: boolean;
+  /** Number of teardown articles carrying this tag (only present for topic tags) */
+  articleCount?: number;
 }
 
 export interface TagsPayload {
   generatedAt: string;
   totalApps: number;
+  totalTeardowns?: number;
   tags: TagMeta[];
   appTags: Record<string, string[]>;
   inverted: Record<string, string[]>;
+  /** slug -> tag ids assigned to the article */
+  teardownTags?: Record<string, string[]>;
+  /** tagId -> article slugs carrying that tag */
+  teardownInverted?: Record<string, string[]>;
 }

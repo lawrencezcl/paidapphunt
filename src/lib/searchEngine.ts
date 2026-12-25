@@ -1,3 +1,4 @@
+import type { FulltextIndexPayload } from './fulltext';
 import { genreLabel } from './i18n';
 import type {
   AppMeta,
@@ -107,6 +108,7 @@ const CJK_RUN_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+/g;
 const LATIN_TOKEN_RE = /[a-z0-9]+(?:[-_.][a-z0-9]+)*/g;
 
 let cachedPromise: Promise<SearchData> | null = null;
+let cachedFulltextPromise: Promise<FulltextIndexPayload | null> | null = null;
 
 async function fetchJsonOrNull<T>(url: string): Promise<T | null> {
   try {
@@ -156,6 +158,21 @@ export function loadSearchData(): Promise<SearchData> {
 
 export function resetSearchCache(): void {
   cachedPromise = null;
+  cachedFulltextPromise = null;
+}
+
+/**
+ * Lazy-load the teardown full-text index (~500 KB gzip) only when the search
+ * view needs article-body search. Not part of loadSearchData() so the ⌘K
+ * command palette stays lightweight.
+ */
+export function loadFulltextIndex(): Promise<FulltextIndexPayload | null> {
+  if (!cachedFulltextPromise) {
+    cachedFulltextPromise = fetchJsonOrNull<FulltextIndexPayload>('/data/fulltext-index.json')
+      .then((raw) => (raw && Array.isArray(raw.docs) ? raw : null))
+      .catch(() => null);
+  }
+  return cachedFulltextPromise;
 }
 
 export function classifyAppRating(app: {

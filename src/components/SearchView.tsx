@@ -1,9 +1,16 @@
 import { BookOpen, Globe, Search, SlidersHorizontal, Star, Tag, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatCompactNumber } from '../lib/analytics';
 import { formatAppHeadlinePrice, formatLocalPrice } from '../lib/currency';
+import {
+  searchFulltext,
+  type FulltextIndexPayload,
+  type FulltextMatchedField,
+  type TextSegment,
+} from '../lib/fulltext';
 import { genreLabel } from '../lib/i18n';
 import {
+  loadFulltextIndex,
   loadSearchData,
   searchCatalog,
   type AppHit,
@@ -12,6 +19,7 @@ import {
   type SearchData,
   type SearchSort,
 } from '../lib/searchEngine';
+import { logSearch, logSearchClick, type SearchClickKind } from '../lib/track';
 import type { AppMeta, GlobalSnapshot, Locale, TagMeta } from '../types';
 import { AppIcon } from './AppIcon';
 
@@ -26,27 +34,54 @@ export interface SearchViewProps {
   onGoGlobe: () => void;
 }
 
+const PASSIVE_PAGE_SIZE = 8;
+
 const PAGE_SIZE = 30;
 const COLLAPSED_PER_GROUP = 6;
-const GROUP_ORDER: Array<TagMeta['group']> = ['genre', 'price', 'reach', 'quality', 'feature'];
+const GROUP_ORDER: Array<TagMeta['group']> = ['genre', 'topic', 'price', 'reach', 'quality', 'feature'];
 
 const GROUP_LABELS: Record<TagMeta['group'], { zh: string; en: string }> = {
   genre: { zh: '分类', en: 'Category' },
+  topic: { zh: '拆解主题', en: 'Teardown Topics' },
   price: { zh: '价格带', en: 'Price Band' },
   reach: { zh: '跨国足迹', en: 'Reach' },
   quality: { zh: '口碑机会', en: 'Opportunity' },
   feature: { zh: '功能', en: 'Features' },
 };
 
+const MATCHED_FIELD_LABELS: Record<Locale, Record<FulltextMatchedField, string>> = {
+  zh: {
+    title: '标题',
+    app: '应用',
+    developer: '开发者',
+    tag: '标签',
+    summary: '摘要',
+    heading: '章节',
+    body: '正文',
+  },
+  en: {
+    title: 'Title',
+    app: 'App',
+    developer: 'Developer',
+    tag: 'Tag',
+    summary: 'Summary',
+    heading: 'Heading',
+    body: 'Body',
+  },
+};
+
 const TEXT = {
   zh: {
     title: '全站搜索与标签筛选',
-    subtitle: '跨应用、国家市场、标签与深度拆解文章即时检索。',
-    placeholder: '搜索应用名、开发者、ID、标签（如 代理 / 笔记 / Things）…',
+    subtitle: '跨应用、国家市场、标签与 45 篇深度拆解正文全文检索。',
+    placeholder: '搜索应用名、开发者、ID、标签，或拆解正文关键词（如 代理 / 笔记 / 买断 / 留存）…',
     clear: '清空',
     resetFilters: '重置筛选',
     goGlobe: '返回地球仪',
     teardownsTitle: '深度拆解文章',
+    fulltextTitle: '拆解文章全文检索',
+    fulltextEmpty: '没有匹配的拆解文章。可尝试更短的关键词，或移除部分拆解主题标签。',
+    matchedPrefix: '命中',
     countriesTitle: '国家 / 地区',
     appsTitle: '应用结果',
     appsUnit: '款',
@@ -75,6 +110,7 @@ const TEXT = {
     loadMore: '加载更多',
     remainingPrefix: '剩余',
     empty: '未找到匹配的应用、国家或拆解文章，请放宽关键词或移除部分标签筛选。',
+    emptyAppsOnly: '没有匹配的应用；上方为命中的标签与拆解文章结果。',
     teardownBadge: '拆解',
     colApp: '应用与标签',
     colPrice: '当地 / 美国定价',
@@ -86,12 +122,15 @@ const TEXT = {
   },
   en: {
     title: 'Search & Tag Explorer',
-    subtitle: 'Search across apps, markets, structured tags, and deep-dive teardowns.',
-    placeholder: 'Search apps, developers, IDs, or tags (e.g. proxy, notes, Things)…',
+    subtitle: 'Search across apps, markets, structured tags, and the full text of 45 deep-dive teardowns.',
+    placeholder: 'Search apps, developers, IDs, tags, or teardown article text (e.g. proxy, notes, buyout, retention)…',
     clear: 'Clear',
     resetFilters: 'Reset filters',
     goGlobe: 'Back to globe',
     teardownsTitle: 'Teardown Articles',
+    fulltextTitle: 'Teardown full-text results',
+    fulltextEmpty: 'No matching teardown articles. Try shorter keywords or remove a topic tag filter.',
+    matchedPrefix: 'Matched in',
     countriesTitle: 'Markets',
     appsTitle: 'App Results',
     appsUnit: 'apps',
@@ -120,6 +159,7 @@ const TEXT = {
     loadMore: 'Load more',
     remainingPrefix: 'left:',
     empty: 'No matching apps, markets, or teardowns. Try broadening your query or removing a tag filter.',
+    emptyAppsOnly: 'No matching apps — see the matched tags and teardown articles above.',
     teardownBadge: 'Teardown',
     colApp: 'App & Tags',
     colPrice: 'Local / US Price',
@@ -130,6 +170,30 @@ const TEXT = {
     bestRankPrefix: 'Best #',
   },
 } as const;
+
+function Segments({ parts }: { parts: TextSegment[] }) {
+  return (
+    <>
+      {parts.map((seg, idx) =>
+        seg.m ? (
+          <mark
+            key={idx}
+            style={{
+              background: 'color-mix(in srgb, var(--accent) 24%, transparent)',
+              color: 'inherit',
+              borderRadius: 3,
+              padding: '0 2px',
+            }}
+          >
+            {seg.t}
+          </mark>
+        ) : (
+          <span key={idx}>{seg.t}</span>
+        ),
+      )}
+    </>
+  );
+}
 
 export function SearchView({
   snapshot,
@@ -150,11 +214,24 @@ export function SearchView({
   const [sort, setSort] = useState<SearchSort>('relevance');
   const [showAllTags, setShowAllTags] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [fulltext, setFulltext] = useState<FulltextIndexPayload | null>(null);
+  const searchIdRef = useRef<number | null>(null);
+  const loggedQueryRef = useRef('');
 
   useEffect(() => {
     let active = true;
     loadSearchData().then((loaded) => {
       if (active) setSearchData(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    loadFulltextIndex().then((loaded) => {
+      if (active) setFulltext(loaded);
     });
     return () => {
       active = false;
@@ -187,7 +264,9 @@ export function SearchView({
     }
     let hiddenCount = 0;
     const rows = GROUP_ORDER.map((group) => {
-      const sorted = (buckets.get(group) ?? []).sort((a, b) => b.count - a.count);
+      const sorted = (buckets.get(group) ?? []).sort(
+        (a, b) => b.count - a.count || (b.articleCount ?? 0) - (a.articleCount ?? 0),
+      );
       if (sorted.length > COLLAPSED_PER_GROUP) hiddenCount += sorted.length - COLLAPSED_PER_GROUP;
       return { group, tags: sorted };
     }).filter((row) => row.tags.length > 0);
@@ -210,17 +289,102 @@ export function SearchView({
     [snapshot, searchData, query, locale, activeTags, priceBand, ratingFilter, sort],
   );
 
-  const hasQuery = query.trim().length > 0;
+  // Tag ids that exist somewhere in the teardown corpus (genre / feature / topic).
+  const articleTagUniverse = useMemo(() => {
+    const set = new Set<string>();
+    const payload = searchData?.tags;
+    if (payload?.teardownInverted) {
+      for (const id of Object.keys(payload.teardownInverted)) set.add(id);
+    }
+    if (payload?.teardownTags) {
+      for (const ids of Object.values(payload.teardownTags)) {
+        for (const id of ids) set.add(id);
+      }
+    }
+    return set;
+  }, [searchData]);
+
+  // App-only facets (price bands, reach, rating tiers) do not constrain articles;
+  // only tags that actually exist on articles are applied as AND filters.
+  const activeArticleTags = useMemo(
+    () => activeTags.filter((id) => articleTagUniverse.has(id)),
+    [activeTags, articleTagUniverse],
+  );
+
+  const trimmedQuery = query.trim();
+  const hasQuery = trimmedQuery.length > 0;
+  const hasArticleFilter = activeArticleTags.length > 0;
   const hasFilters = activeTags.length > 0 || priceBand !== 'all' || ratingFilter !== 'all';
-  const showTeardowns = results.teardowns.length > 0 && (hasQuery || !hasFilters);
+
+  const fulltextResult = useMemo(() => {
+    if (!fulltext) return null;
+    const ql = trimmedQuery.toLowerCase();
+    const queryMatchedTagIds = new Set<string>();
+    if (ql) {
+      for (const tag of searchData?.tags?.tags ?? []) {
+        if (`${tag.id} ${tag.labelZh} ${tag.labelEn}`.toLowerCase().includes(ql)) {
+          queryMatchedTagIds.add(tag.id);
+        }
+      }
+    }
+    return searchFulltext(fulltext, trimmedQuery, {
+      tags: activeArticleTags,
+      queryMatchedTagIds,
+      sort: 'relevance',
+      limit: hasQuery || hasArticleFilter ? 20 : PASSIVE_PAGE_SIZE,
+    });
+  }, [fulltext, trimmedQuery, hasQuery, hasArticleFilter, activeArticleTags, searchData]);
+
+  const ftReady = Boolean(fulltextResult);
+  const showFulltext = ftReady && (hasQuery || hasArticleFilter || !hasFilters);
+  const showLegacyTeardowns =
+    !ftReady && results.teardowns.length > 0 && (hasQuery || !hasFilters);
+
+  const totalResults =
+    results.totalAppsMatched +
+    (fulltextResult ? fulltextResult.total : results.teardowns.length) +
+    results.countries.length +
+    results.tags.length;
+
+  // Debounced search logging (after the first 800 ms of typing pause), used for
+  // keyword analytics on /analytics/. Attribution id feeds click logging below.
+  useEffect(() => {
+    if (trimmedQuery.length < 2) {
+      loggedQueryRef.current = '';
+      searchIdRef.current = null;
+      return;
+    }
+    if (trimmedQuery !== loggedQueryRef.current) searchIdRef.current = null;
+    if (trimmedQuery === loggedQueryRef.current) return;
+    if (!searchData || !fulltext) return;
+    const timer = window.setTimeout(() => {
+      if (trimmedQuery === loggedQueryRef.current) return;
+      loggedQueryRef.current = trimmedQuery;
+      void logSearch(trimmedQuery, totalResults, 'search').then((id) => {
+        if (id && loggedQueryRef.current === trimmedQuery) searchIdRef.current = id;
+      });
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [trimmedQuery, searchData, fulltext, totalResults]);
+
+  const trackClick = (kind: SearchClickKind, targetId: string) => {
+    if (!trimmedQuery || !targetId) return;
+    void logSearchClick({
+      searchId: searchIdRef.current,
+      query: trimmedQuery,
+      kind,
+      targetId,
+    });
+  };
+
   const showCountries = hasQuery && results.countries.length > 0;
   const visibleApps = results.apps.slice(0, visibleCount);
   const remainingApps = Math.max(0, results.totalAppsMatched - visibleApps.length);
 
   const toggleTag = (tagId: string) => {
-    setActiveTags((prev) =>
-      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId],
-    );
+    const exists = activeTags.includes(tagId);
+    if (!exists) trackClick('tag', tagId);
+    setActiveTags(exists ? activeTags.filter((id) => id !== tagId) : [...activeTags, tagId]);
     setVisibleCount(PAGE_SIZE);
   };
 
@@ -307,7 +471,11 @@ export function SearchView({
         <div className="flex items-center gap-3 text-xs">
           <span className="font-mono-num" style={{ color: 'var(--fg-muted)' }}>
             {results.totalAppsMatched} {t.appsUnit}
-            {showTeardowns ? ` · ${results.teardowns.length} ${t.articlesUnit}` : ''}
+            {showFulltext && fulltextResult
+              ? ` · ${fulltextResult.total} ${t.articlesUnit}`
+              : showLegacyTeardowns
+                ? ` · ${results.teardowns.length} ${t.articlesUnit}`
+                : ''}
             {showCountries ? ` · ${results.countries.length} ${t.marketsUnit}` : ''}
           </span>
           <button
@@ -461,6 +629,8 @@ export function SearchView({
                   <div className="flex flex-wrap gap-1.5">
                     {visibleTags.map((tag) => {
                       const active = activeTags.includes(tag.id);
+                      const isTopic = tag.group === 'topic';
+                      const chipCount = isTopic ? tag.articleCount ?? 0 : tag.count;
                       return (
                         <button
                           key={tag.id}
@@ -475,7 +645,7 @@ export function SearchView({
                           }}
                         >
                           <span>{locale === 'zh' ? tag.labelZh : tag.labelEn}</span>
-                          <span className="font-mono-num text-[10px] opacity-70">{tag.count}</span>
+                          <span className="font-mono-num text-[10px] opacity-70">{chipCount}</span>
                         </button>
                       );
                     })}
@@ -487,8 +657,109 @@ export function SearchView({
         </div>
       )}
 
-      {/* Matched Teardown Articles */}
-      {showTeardowns && (
+      {/* Matched Teardown Articles — full-text search over article bodies */}
+      {showFulltext && fulltextResult && (
+        <section className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold" style={{ color: 'var(--fg-muted)' }}>
+            <BookOpen className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+            <span>{hasQuery || hasArticleFilter ? t.fulltextTitle : t.teardownsTitle}</span>
+            <span className="font-mono-num">({fulltextResult.total})</span>
+            {activeArticleTags.map((tid) => {
+              const meta = tagById.get(tid);
+              const label = meta ? (locale === 'zh' ? meta.labelZh : meta.labelEn) : tid;
+              return (
+                <button
+                  key={tid}
+                  type="button"
+                  onClick={() => toggleTag(tid)}
+                  className="rounded-full px-2 py-0.5 text-[10px] font-semibold cursor-pointer"
+                  style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+                >
+                  {label} ×
+                </button>
+              );
+            })}
+          </div>
+          {fulltextResult.hits.length === 0 ? (
+            <div
+              className="rounded-2xl border px-6 py-8 text-center text-xs"
+              style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)', color: 'var(--fg-muted)' }}
+            >
+              {t.fulltextEmpty}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              {fulltextResult.hits.map((hit) => {
+                const doc = hit.doc;
+                const docTags = (doc.tags || [])
+                  .map((tid) => tagById.get(tid))
+                  .filter((meta): meta is TagMeta => Boolean(meta))
+                  .sort((a, b) => (a.group === 'topic' ? -1 : 0) - (b.group === 'topic' ? -1 : 0));
+                return (
+                  <button
+                    key={doc.slug}
+                    type="button"
+                    onClick={() => {
+                      trackClick('teardown', doc.slug);
+                      onOpenTeardown(doc.slug);
+                    }}
+                    className="flex flex-col gap-2 rounded-2xl border p-4 text-left cursor-pointer transition-colors hover:bg-[var(--surface-muted)]"
+                    style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                      <span className="font-medium" style={{ color: 'var(--accent)' }}>
+                        {doc.appName}
+                      </span>
+                      <span className="font-mono-num">
+                        {doc.date} · {doc.wordCount.toLocaleString()} {t.wordsUnit}
+                      </span>
+                    </div>
+                    <div className="text-sm font-semibold leading-snug" style={{ color: 'var(--fg)' }}>
+                      <Segments parts={hit.titleSegments} />
+                    </div>
+                    <p className="line-clamp-3 text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                      <Segments parts={hit.snippet} />
+                    </p>
+                    {(hit.matchedIn.length > 0 || docTags.length > 0) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {hit.matchedIn.length > 0 && (
+                          <span className="text-[10px]" style={{ color: 'var(--fg-muted)' }}>
+                            {t.matchedPrefix}:
+                          </span>
+                        )}
+                        {hit.matchedIn.map((field) => (
+                          <span
+                            key={field}
+                            className="rounded-md px-1.5 py-0.5 text-[10px] font-medium"
+                            style={{ background: 'var(--surface-muted)', color: 'var(--fg-muted)' }}
+                          >
+                            {MATCHED_FIELD_LABELS[locale][field]}
+                          </span>
+                        ))}
+                        {docTags.slice(0, 4).map((meta) => (
+                          <span
+                            key={meta.id}
+                            className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                            style={{
+                              background: 'color-mix(in srgb, var(--accent) 12%, transparent)',
+                              color: 'var(--accent)',
+                            }}
+                          >
+                            {locale === 'zh' ? meta.labelZh : meta.labelEn}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Legacy teardown matches (only if the full-text index failed to load) */}
+      {showLegacyTeardowns && (
         <section className="space-y-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--fg-muted)' }}>
             <BookOpen className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
@@ -500,7 +771,10 @@ export function SearchView({
               <button
                 key={item.slug}
                 type="button"
-                onClick={() => onOpenTeardown(item.slug)}
+                onClick={() => {
+                  trackClick('teardown', item.slug);
+                  onOpenTeardown(item.slug);
+                }}
                 className="flex flex-col gap-1.5 rounded-2xl border p-4 text-left cursor-pointer transition-colors hover:opacity-90"
                 style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
               >
@@ -537,7 +811,10 @@ export function SearchView({
               <button
                 key={m.key}
                 type="button"
-                onClick={() => onPickCountry(m.key)}
+                onClick={() => {
+                  trackClick('market', m.code.toLowerCase());
+                  onPickCountry(m.key);
+                }}
                 className="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium cursor-pointer transition-colors hover:opacity-85"
                 style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)', color: 'var(--fg)' }}
               >
@@ -565,7 +842,7 @@ export function SearchView({
         >
           {visibleApps.length === 0 ? (
             <div className="px-6 py-14 text-center text-sm" style={{ color: 'var(--fg-muted)' }}>
-              {t.empty}
+              {showFulltext && fulltextResult && fulltextResult.hits.length > 0 ? t.emptyAppsOnly : t.empty}
             </div>
           ) : (
             <>
@@ -585,7 +862,10 @@ export function SearchView({
                       <tr
                         key={hit.app.id}
                         className="cursor-pointer transition-colors hover:bg-[var(--surface-muted)]"
-                        onClick={() => onSelectApp(hit.app, hit.countryKey)}
+                        onClick={() => {
+                          trackClick('app', hit.app.id);
+                          onSelectApp(hit.app, hit.countryKey);
+                        }}
                       >
                         <td className="py-3 pl-5 pr-3">
                           <div className="flex items-start gap-3 min-w-0">
@@ -600,6 +880,7 @@ export function SearchView({
                                     type="button"
                                     onClick={(ev) => {
                                       ev.stopPropagation();
+                                      trackClick('teardown', hit.matchedTeardownSlug!);
                                       onOpenTeardown(hit.matchedTeardownSlug!);
                                     }}
                                     className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold cursor-pointer"
@@ -668,7 +949,10 @@ export function SearchView({
                   <div
                     key={hit.app.id}
                     className="flex items-start gap-3 p-3.5 cursor-pointer"
-                    onClick={() => onSelectApp(hit.app, hit.countryKey)}
+                    onClick={() => {
+                      trackClick('app', hit.app.id);
+                      onSelectApp(hit.app, hit.countryKey);
+                    }}
                   >
                     <AppIcon name={hit.app.name} src={hit.app.icon} size="md" />
                     <div className="min-w-0 flex-1 space-y-1">

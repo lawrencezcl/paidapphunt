@@ -5,13 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/build-static.mjs",
+    "build": "node scripts/build-tags.mjs && vite build && node scripts/build-static.mjs",
     "preview": "vite preview",
     "sync": "node scripts/fetch-global-charts.mjs",
     "tags": "node scripts/build-tags.mjs",
     "outreach": "node scripts/export-outreach.mjs",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/analytics.test.ts"
+    "test": "tsx --test src/lib/*.test.ts functions/_lib/*.test.ts"
   },
   "dependencies": {
     "lucide-react": "^0.546.0",
