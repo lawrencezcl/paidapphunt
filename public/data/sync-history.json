@@ -1,5 +1,89 @@
 [
   {
+    "date": "2026-12-25",
+    "fetchedAt": "2026-12-25T08:40:10.471Z",
+    "durationMs": 414767,
+    "countryCount": 40,
+    "feedsOk": 668,
+    "feedsTotal": 668,
+    "categoryFeeds": 560,
+    "totalRows": 75796,
+    "uniqueApps": 11283,
+    "newEntries": 11121,
+    "rankMovers": 53169,
+    "hasBaseline": true,
+    "avgPaidUsd": 6.05,
+    "paidAllAvgRows": 500,
+    "paidAllGte500": 40,
+    "paidAllGte200": 40,
+    "amtCountries": 0,
+    "enrichmentStats": {
+      "totalUnique": 11283,
+      "attempted": 11283,
+      "valid": 9526,
+      "trueZero": 1757,
+      "missing": 0,
+      "regionalRecovered": 2273,
+      "cacheReused": 0
+    },
+    "topRisers": [
+      {
+        "id": "6760676546",
+        "name": "Very Good Camera",
+        "countryCode": "NO",
+        "chartKey": "paid:all",
+        "rank": 20,
+        "delta": 453,
+        "priceLabel": "129,00 kr"
+      },
+      {
+        "id": "432850619",
+        "name": "FL Studio Mobile",
+        "countryCode": "AE",
+        "chartKey": "paid:all",
+        "rank": 25,
+        "delta": 453,
+        "priceLabel": "AED 59.99"
+      },
+      {
+        "id": "767364550",
+        "name": "常春藤核心英文字彙",
+        "countryCode": "TW",
+        "chartKey": "paid:all",
+        "rank": 40,
+        "delta": 450,
+        "priceLabel": "$120.00"
+      },
+      {
+        "id": "596026805",
+        "name": "PhotoPills",
+        "countryCode": "IE",
+        "chartKey": "paid:all",
+        "rank": 38,
+        "delta": 448,
+        "priceLabel": "€12.99"
+      },
+      {
+        "id": "784265988",
+        "name": "Multi Track Song Recorder Pro",
+        "countryCode": "MY",
+        "chartKey": "paid:all",
+        "rank": 44,
+        "delta": 433,
+        "priceLabel": "RM4.90"
+      },
+      {
+        "id": "6842351318",
+        "name": "Defilade",
+        "countryCode": "VN",
+        "chartKey": "paid:all",
+        "rank": 9,
+        "delta": 422,
+        "priceLabel": "149.000đ"
+      }
+    ]
+  },
+  {
     "date": "2026-12-24",
     "fetchedAt": "2026-12-24T08:23:57.299Z",
     "durationMs": 445808,
