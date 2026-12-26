@@ -497,6 +497,7 @@ try {
 } catch (err) {
   console.warn(`build-static: failed to parse ${TAGS_FILE} (${err.message}) — tag metadata skipped`);
 }
+const indexableTagCount = (tagsData && Array.isArray(tagsData.tags) ? tagsData.tags : []).filter((t) => t && t.indexable).length || 0;
 const teardownTagsBySlug =
   tagsData && tagsData.teardownTags && typeof tagsData.teardownTags === 'object'
     ? tagsData.teardownTags
@@ -2226,7 +2227,7 @@ ${pageFooter(dataDate, marketLinks)}`;
   const canonicalPath = '/analytics/';
   const title = '阅读量与搜索关键词分析 · PaidAppHunt';
   const description = clampText(
-    'PaidAppHunt 匿名聚合分析看板：45 篇付费 App 深度拆解的阅读量排行与每日趋势，全站搜索关键词、零结果搜索词与点击率分析。',
+    `PaidAppHunt 匿名聚合分析看板：${teardownDocs.length} 篇付费 App 深度拆解的阅读量排行与每日趋势，全站搜索关键词、零结果搜索词与点击率分析。`,
     158,
   );
   const jsonLd = {
@@ -3195,7 +3196,7 @@ ${pageFooter(dataDate, marketLinks)}`;
           <h2>核心频道</h2>
           <ul>
             <li><a href="/category/">14 大付费分类汇总</a></li>
-            <li><a href="/tag/">60 个细分场景标签</a></li>
+            <li><a href="/tag/">${indexableTagCount} 个细分场景标签</a></li>
             <li><a href="/search">全站搜索</a></li>
             <li><a href="/analytics/">阅读与搜索分析</a></li>
             <li><a href="/submit">提交收录</a></li>
@@ -3381,7 +3382,7 @@ if (fs.existsSync(indexHtmlPath)) {
     {
       file: 'search.html',
       title: '全站搜索 · 40 国付费 App、标签与拆解文章全文检索 · PaidAppHunt',
-      description: '搜索 40 国 App Store 付费榜应用、60 个细分场景标签，并对全部深度拆解文章正文做全文检索（含高亮摘要与主题标签筛选）。',
+      description: `搜索 40 国 App Store 付费榜应用、${indexableTagCount} 个细分场景标签，并对全部 ${teardownDocs.length} 篇深度拆解文章正文做全文检索（含高亮摘要与主题标签筛选）。`,
       canonical: `${SITE_URL}/search`,
       robots: 'noindex,follow',
       heading: '全站搜索',
@@ -3431,7 +3432,7 @@ if (fs.existsSync(indexHtmlPath)) {
           <a href="/teardown/">深度拆解（${teardownDocs.length} 篇）</a> ·
           <a href="/market/us/">美国付费榜</a> ·
           <a href="/category/">14 大分类榜单</a> ·
-          <a href="/tag/">60 个场景标签</a> ·
+          <a href="/tag/">${indexableTagCount} 个场景标签</a> ·
           <a href="/search">全站搜索</a> ·
           <a href="/submit">提交收录</a> ·
           <a href="/about/">关于 / 隐私 / 免责</a>

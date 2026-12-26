@@ -754,6 +754,7 @@ export default function App() {
           <OpportunityRadar
             snapshot={snapshot}
             tagsPayload={tagsPayload}
+            teardownCount={teardownsIndex.length}
             locale={locale}
             savedSet={savedSet}
             onToggleSave={handleToggleSave}

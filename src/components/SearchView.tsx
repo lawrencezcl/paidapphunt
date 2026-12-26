@@ -73,7 +73,6 @@ const MATCHED_FIELD_LABELS: Record<Locale, Record<FulltextMatchedField, string>>
 const TEXT = {
   zh: {
     title: '全站搜索与标签筛选',
-    subtitle: '跨应用、国家市场、标签与 45 篇深度拆解正文全文检索。',
     placeholder: '搜索应用名、开发者、ID、标签，或拆解正文关键词（如 代理 / 笔记 / 买断 / 留存）…',
     clear: '清空',
     resetFilters: '重置筛选',
@@ -122,7 +121,6 @@ const TEXT = {
   },
   en: {
     title: 'Search & Tag Explorer',
-    subtitle: 'Search across apps, markets, structured tags, and the full text of 45 deep-dive teardowns.',
     placeholder: 'Search apps, developers, IDs, tags, or teardown article text (e.g. proxy, notes, buyout, retention)…',
     clear: 'Clear',
     resetFilters: 'Reset filters',
@@ -207,6 +205,7 @@ export function SearchView({
 }: SearchViewProps) {
   const t = TEXT[locale];
   const [searchData, setSearchData] = useState<SearchData | null>(null);
+  const articleCount = searchData?.teardowns.length ?? 0;
   const [query, setQuery] = useState(initialQuery);
   const [activeTags, setActiveTags] = useState<string[]>(() => (initialTag ? [initialTag] : []));
   const [priceBand, setPriceBand] = useState<PriceBand>('all');
@@ -465,7 +464,9 @@ export function SearchView({
             {t.title}
           </h1>
           <p className="text-xs sm:text-sm" style={{ color: 'var(--fg-muted)' }}>
-            {t.subtitle}
+            {locale === 'zh'
+              ? `跨应用、国家市场、标签与${articleCount ? ` ${articleCount} 篇` : ''}深度拆解正文全文检索。`
+              : `Search across apps, markets, structured tags, and the full text of${articleCount ? ` ${articleCount}` : ' all'} deep-dive teardowns.`}
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs">

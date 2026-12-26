@@ -10,6 +10,7 @@ import { TagStrip } from './TagStrip';
 interface OpportunityRadarProps {
   snapshot: GlobalSnapshot;
   tagsPayload: TagsPayload | null;
+  teardownCount: number;
   locale: Locale;
   savedSet: ReadonlySet<string>;
   onToggleSave: (id: string) => void;
@@ -19,6 +20,7 @@ interface OpportunityRadarProps {
 export function OpportunityRadar({
   snapshot,
   tagsPayload,
+  teardownCount,
   locale,
   savedSet,
   onToggleSave,
@@ -125,7 +127,7 @@ export function OpportunityRadar({
             className="text-xs font-semibold hover:underline whitespace-nowrap"
             style={{ color: 'var(--cool)' }}
           >
-            {zh ? '阅读 10 篇万字深度拆解 →' : 'Read 10 deep teardowns →'}
+            {zh ? `阅读 ${teardownCount || '全部'} 篇万字深度拆解 →` : `Read ${teardownCount || 'all'} deep teardowns →`}
           </a>
         </div>
 
