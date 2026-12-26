@@ -224,6 +224,57 @@ const PAGE_CSS = `
   .td-views:empty { display: none; }
 `;
 
+const EXTRA_CSS = `
+  header.site nav { flex-wrap: wrap; row-gap: 6px; }
+  .rk-crumb { font-size: 12px; color: var(--fg-subtle); margin-bottom: 10px; }
+  .rk-chip { display:inline-block; font-size:12px; padding:4px 10px; border:1px solid var(--border); border-radius:999px; color:var(--fg-muted); background:var(--surface-solid); }
+  .rk-chip.active { border-color: var(--cool); color: var(--cool); font-weight:700; }
+  .rk-chips { display:flex; flex-wrap:wrap; gap:6px; margin: 12px 0 20px; }
+  .rk-table-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:12px; background: var(--card); }
+  .rk-table { font-size: 13px; min-width: 560px; }
+  .rk-table th { padding: 9px 8px; white-space: nowrap; }
+  .rk-table td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .rk-table tr:last-child td { border-bottom: none; }
+  .rk-table td.r { text-align:right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rk-rank { font-weight:700; color: var(--fg-strong); font-variant-numeric: tabular-nums; white-space: nowrap; width: 52px; }
+  .rk-est { color: var(--fg-subtle); font-weight:400; }
+  .rk-name a { font-weight:600; color: var(--fg); }
+  .rk-dev { display:block; font-size: 11px; color: var(--fg-subtle); margin-top:1px; }
+  .rk-up { color: var(--good); font-weight:700; font-size:12px; }
+  .rk-down { color: var(--bad); font-weight:700; font-size:12px; }
+  .rk-new { color: var(--new); font-weight:700; font-size:11px; }
+  .rk-flat { color: var(--fg-subtle); font-size:12px; }
+  .rk-box { border:1px solid var(--border); background: var(--card); border-radius:12px; padding:14px 16px; margin: 18px 0; font-size:13px; color:var(--fg-muted); line-height:1.7; }
+  .rk-box h2 { margin: 0 0 8px; }
+  .rk-cards { display:grid; grid-template-columns: repeat(auto-fill,minmax(230px,1fr)); gap:10px; margin: 14px 0 22px; }
+  .rk-card { border:1px solid var(--border); background:var(--card); border-radius:12px; padding:12px 14px; }
+  .rk-card a.cc { font-weight:700; color:var(--fg); font-size:15px; }
+  .rk-card .top { font-size:12px; color:var(--fg-muted); margin-top:4px; }
+  .rk-card .links { margin-top:8px; display:flex; flex-wrap:wrap; gap:4px 10px; font-size:11px; }
+  .rk-stat-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin: 14px 0 22px; }
+  .rk-stat { border:1px solid var(--border); background: var(--card); border-radius: 12px; padding: 10px 12px; }
+  .rk-stat b { display:block; font-size: 20px; color: var(--fg-strong); }
+  .rk-stat span { font-size: 11px; color: var(--fg-subtle); }
+  .rk-bounded { border-left: 3px solid var(--accent); padding-left: 10px; color: var(--fg-muted); }
+  .rk-table i { display:block; font-style:normal; font-size:11px; color: var(--fg-subtle); }
+  .rk-table td:first-child { font-weight:700; color: var(--fg-strong); white-space:nowrap; font-variant-numeric: tabular-nums; }
+  .rk-table td .u { color: var(--good); font-weight:700; }
+  .rk-table td .d { color: var(--bad); font-weight:700; }
+  .rk-table td .n { color: var(--new); font-weight:700; font-size:11px; }
+  .rk-table td .f { color: var(--fg-subtle); }
+  .rk-table td .e { color: var(--fg-subtle); }
+  .rk-table td:last-child, .rk-table td:nth-last-child(2), .rk-table td:nth-last-child(3) { white-space:nowrap; font-variant-numeric: tabular-nums; }
+  .rk-table i { display:block; font-style:normal; font-size:11px; color: var(--fg-subtle); }
+  .rk-table td:first-child { font-weight:700; color: var(--fg-strong); white-space:nowrap; font-variant-numeric: tabular-nums; }
+  .rk-table td .u { color: var(--good); font-weight:700; }
+  .rk-table td .d { color: var(--bad); font-weight:700; }
+  .rk-table td .n { color: var(--new); font-weight:700; font-size:11px; }
+  .rk-table td .f { color: var(--fg-subtle); }
+  .rk-table td .e { color: var(--fg-subtle); }
+  .rk-table td:last-child, .rk-table td:nth-last-child(2), .rk-table td:nth-last-child(3) { white-space:nowrap; font-variant-numeric: tabular-nums; }
+  .daily-meta { font-size:12px; color: var(--fg-subtle); margin-bottom:18px; }
+`;
+
 function pageHead({ title, description, canonicalPath, jsonLd, ogImage, robots = 'index,follow', includeCanonical = true, lang = 'en' }) {
   const canonical = canonicalPath ? `${SITE_URL}${canonicalPath}` : '';
   const ogImg = ogImage || `${SITE_URL}/og-image.png`;
@@ -258,6 +309,7 @@ function pageHead({ title, description, canonicalPath, jsonLd, ogImage, robots =
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     ${jsonLd ? `<script type="application/ld+json">${serializeJsonLd(jsonLd)}</script>` : ''}
     <style>${PAGE_CSS}</style>
+    <style>${EXTRA_CSS}</style>
   </head>
   <body>
     <div class="wrap">
@@ -268,6 +320,8 @@ function pageHead({ title, description, canonicalPath, jsonLd, ogImage, robots =
           <a href="/market/us/">Markets</a>
           <a href="/category/">Categories</a>
           <a href="/tag/">Tags</a>
+          <a href="/rankings/">Top 500</a>
+          <a href="/daily/">Daily</a>
           <a href="/teardown/">Teardowns</a>
           <a href="/analytics/">Analytics</a>
           <a href="/about/">About</a>
@@ -286,6 +340,8 @@ function pageFooter(dataDate, marketLinks) {
       <div class="site-links">
         <a href="/">3D 热度地球</a>
         <a href="/teardown/">深度拆解</a>
+        <a href="/rankings/">各国 Top 500 榜单</a>
+        <a href="/daily/">每日榜单报告</a>
         <a href="/category/">分类榜单</a>
         <a href="/tag/">场景标签</a>
         <a href="/analytics/">阅读与搜索分析</a>
@@ -800,7 +856,7 @@ ${pageFooter(dataDate, marketLinks)}`;
 // (purely additive: existing sections above are untouched)
 // ---------------------------------------------------------------------------
 
-const SPA_MARKET_DEEPLINK = (cc) => `/?market=${cc}&limit=500`;
+const SPA_MARKET_DEEPLINK = (cc) => `/rankings/${cc}/`;
 const CATEGORY_HUB_TOP_N = 50;
 const CATEGORY_GENRES_SSG = [
   { id: '6007', slug: 'productivity', name: 'Productivity' },
@@ -2488,6 +2544,607 @@ ${pageFooter(dataDate, marketLinks)}`;
   console.log('build-static: wrote dist/analytics/index.html');
 }
 
+
+// ---------------------------------------------------------------------------
+// RANKINGS: per-country Top-500 paid chart + 14 category Top-500 charts
+// Data: public/data/rankings/<cc>.json (built by scripts/build-rankings.mjs)
+// ---------------------------------------------------------------------------
+
+const RANKINGS_DATA_DIR = path.resolve('public/data/rankings');
+const RANKINGS_GENRES = [
+  { id: '6007', slug: 'productivity', name: 'Productivity', zh: '效率' },
+  { id: '6002', slug: 'utilities', name: 'Utilities', zh: '实用工具' },
+  { id: '6008', slug: 'photo-video', name: 'Photo & Video', zh: '摄影与录像' },
+  { id: '6013', slug: 'health-fitness', name: 'Health & Fitness', zh: '健康健美' },
+  { id: '6000', slug: 'business', name: 'Business', zh: '商务' },
+  { id: '6015', slug: 'finance', name: 'Finance', zh: '财务' },
+  { id: '6011', slug: 'music', name: 'Music', zh: '音乐' },
+  { id: '6017', slug: 'education', name: 'Education', zh: '教育' },
+  { id: '6014', slug: 'games', name: 'Games', zh: '游戏' },
+  { id: '6016', slug: 'entertainment', name: 'Entertainment', zh: '娱乐' },
+  { id: '6012', slug: 'lifestyle', name: 'Lifestyle', zh: '生活' },
+  { id: '6018', slug: 'books', name: 'Books', zh: '图书' },
+  { id: '6005', slug: 'social-networking', name: 'Social Networking', zh: '社交' },
+  { id: '6001', slug: 'weather', name: 'Weather', zh: '天气' },
+];
+const RANKINGS_GENRE_BY_ID = new Map(RANKINGS_GENRES.map((g) => [g.id, g]));
+
+let rankingsManifest = null;
+try {
+  const mp = path.join(RANKINGS_DATA_DIR, 'index.json');
+  if (fs.existsSync(mp)) rankingsManifest = JSON.parse(fs.readFileSync(mp, 'utf8'));
+} catch (err) {
+  console.warn('build-static: failed to read rankings manifest', err && err.message);
+}
+const rankingsUrls = [];
+let rankingsOverallWritten = 0;
+let rankingsCategoryWritten = 0;
+
+function rkNum(n) {
+  return Number(n || 0).toLocaleString('en-US');
+}
+
+function rkAppMeta(id) {
+  const app = apps[id];
+  if (app) return { name: app.name || `App ${id}`, developer: app.developer || '', genreId: String(app.genreId || ''), rating: app.rating, ratingCount: app.ratingCount };
+  return { name: `App ${id}`, developer: '', genreId: '', rating: 0, ratingCount: 0 };
+}
+
+const RK_APP_PAGE_IDS = new Set(topAppIds.map((id) => String(id)));
+
+function rkNameHtml(id, app) {
+  const nm = escapeHtml(app.name);
+  const inner = RK_APP_PAGE_IDS.has(String(id)) ? '<a href="/app/' + escapeHtml(String(id)) + '/">' + nm + '</a>' : nm;
+  return inner + (app.developer ? '<i>' + escapeHtml(app.developer) + '</i>' : '');
+}
+
+function rkRatingHtml(app) {
+  if (!app.rating || !app.ratingCount) return '—';
+  return Number(app.rating).toFixed(1) + '★ ' + rkNum(app.ratingCount).replace(/,/g, '');
+}
+
+function rkDeltaHtml(d, isEst) {
+  if (d === 'new') return '<span class=n>NEW</span>';
+  if (typeof d === 'number') {
+    if (d > 0) return '<span class=u>▲' + d + '</span>';
+    if (d < 0) return '<span class=d>▼' + Math.abs(d) + '</span>';
+    return '<span class=f>0</span>';
+  }
+  return '<span class=f>—</span>';
+}
+
+function rkPriceHtml(p, usd, isEst, cur) {
+  const local = escapeHtml(String(p || ''));
+  let out = local;
+  if (usd > 0) {
+    const usdNum = Number(usd);
+    const sameUsd = cur === 'USD' && local.replace(/\s/g, '') === '$' + usdNum.toFixed(2);
+    if (!sameUsd) out += ' <span class=f>≈$' + usdNum.toFixed(2) + '</span>';
+  }
+  if (isEst) out += ' <span class=e title="Estimated placement">≈</span>';
+  return out;
+}
+
+function rkTableHtml(rows, { showGenre = true, cur = 'USD' } = {}) {
+  const head = '<tr><th>#</th><th>App</th>' + (showGenre ? '<th>Genre</th>' : '') + '<th>Price</th><th>Rating</th><th>Δ</th></tr>';
+  let body = '';
+  for (const row of rows) {
+    const [r, id, p, usd, d, e] = row;
+    const app = rkAppMeta(String(id));
+    const isEst = Number(e) > 0;
+    let gc = '';
+    if (showGenre) {
+      const gm = RANKINGS_GENRE_BY_ID.get(app.genreId);
+      gc = '<td>' + (gm ? '<a href="/category/' + gm.slug + '/">' + escapeHtml(gm.name) + '</a>' : app.genreId ? escapeHtml(app.genreId) : '—') + '</td>';
+    }
+    body += '<tr><td>' + r + (isEst ? '<i>≈</i>' : '') + '</td><td>' + rkNameHtml(id, app) + '</td>' + gc +
+      '<td>' + rkPriceHtml(p, usd, isEst, cur) + '</td><td>' + rkRatingHtml(app) + '</td><td>' + rkDeltaHtml(d, isEst) + '</td></tr>';
+  }
+  return '<div class=rk-table-wrap><table class=rk-table>' + head + body + '</table></div>';
+}
+
+function rkMethodBox(officialCount, estCount, extraNote = '') {
+  return `<div class="rk-box"><h2>数据口径 / Methodology</h2>
+<p><b>Official head:</b> ranks 1–${officialCount} are exact positions from Apple's public App Store paid-chart RSS feeds for this storefront (snapshot ${escapeHtml(dataDate)}). <b>Estimated tail:</b> the remaining ${rkNum(estCount)} positions (marked ≈) are calibrated placements — Apple's public feeds stop at ~100 rows, so the tail is estimated from same-genre apps' overall rank in this country's paid Top 500 plus their chart positions in the other 39 storefronts. Treat ≈ rows as directional, not official ranks.</p>
+${extraNote ? `<p>${extraNote}</p>` : ''}
+<p>Δ = rank change vs the previous daily snapshot (▲ up, ▼ down, NEW = newly charted, — = no baseline). Prices are local-currency list prices with approximate USD conversions; ratings come from the iTunes Lookup storefront metadata.</p></div>`;
+}
+
+if (rankingsManifest) {
+  // ---- /rankings/ hub -----------------------------------------------------
+  {
+    const canonicalPath = '/rankings/';
+    const title = `Top 500 Paid iPhone Apps by Country + 14 Category Charts · PaidAppHunt`;
+    const description = `Full Top 500 paid App Store charts for 40 countries and 14 paid categories (280k+ ranked rows, daily rank deltas): ${dataDate} snapshot. Every country page lists 500 apps; every category page lists up to 500 apps with exact-head + estimated-tail provenance.`;
+    const jsonLd = {
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: title,
+      description,
+      url: `${SITE_URL}${canonicalPath}`,
+      isPartOf: { '@type': 'WebSite', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+      about: { '@type': 'Dataset', name: `PaidAppHunt App Store paid rankings ${dataDate}`, description: `${rankingsManifest.totalRows} ranked rows across 40 storefronts`, variableMeasured: ['rank', 'price', 'rating', 'rank delta'] },
+    };
+    const cards = rankingsManifest.marketList
+      .map((mk) => {
+        const cc = mk.code;
+        const overall = mk.charts['paid:all'] || { total: 0 };
+        return `<div class="rk-card"><a class="cc" href="/rankings/${cc}/">${escapeHtml(mk.zh)} / ${escapeHtml(mk.en)} · Top 500</a>
+        <div class="top">${rkNum(overall.official)} exact + ${rkNum((overall.total || 0) - (overall.official || 0))} est. rows · ${rkNum(overall.total)} total</div>
+        <div class="links">${RANKINGS_GENRES.slice(0, 6).map((g) => `<a href="/rankings/${cc}/<${g.slug}>/`.replace('<' + g.slug + '>', g.slug) + `">${escapeHtml(g.name)}</a>`).join('')} <a href="/rankings/${cc}/">All 14 →</a></div></div>`;
+      })
+      .join('\n      ');
+
+    const html = `${pageHead({ title, description, canonicalPath, jsonLd, lang: 'en' })}
+    <h1>Top 500 Paid App Rankings · 40 Countries × 14 Categories</h1>
+    <p class="subtitle">Every country's full paid Top 500 chart and every paid category Top 500 — daily rank changes, local prices, ratings and provenance labels. Snapshot ${escapeHtml(dataDate)}.</p>
+    <div class="rk-stat-grid">
+      <div class="rk-stat"><b>${rankingsManifest.markets}</b><span>Storefronts</span></div>
+      <div class="rk-stat"><b>${RANKINGS_GENRES.length}</b><span>Paid categories</span></div>
+      <div class="rk-stat"><b>${rkNum(rankingsManifest.totalRows)}</b><span>Ranked rows (500 / chart)</span></div>
+      <div class="rk-stat"><b>${rkNum(rankingsManifest.officialRows)}</b><span>Exact Apple RSS head rows</span></div>
+    </div>
+    <div class="rk-box"><h2>使用说明 / How to read</h2>
+      <p>每个国家页展示该国「付费总榜 Top 500」；每个分类页展示该国 14 个付费分类之一的 Top 500（如美国图书、日本游戏、德国效率）。Apple 公开 RSS 仅返回约 100 行，因此第 1–N 行为官方精确名次，其余以 ≈ 标注为「校准推演位次」——依据同分类 App 在该国付费总榜中的位置与其余 39 国分类榜表现估算，仅供方向性参考。天气与社交两类付费应用库总量不足 500（已全部列出并标注 bounded）。</p>
+      <p>每日数据快照由 40 国 RSS 抓取 + iTunes Lookup 元数据补全；每日榜单解读见 <a href="/daily/">每日榜单报告</a>，分类跨国汇总见 <a href="/category/">分类榜单</a>。</p>
+    </div>
+    <h2>选择国家/地区 · Choose a storefront</h2>
+    <div class="rk-cards">
+      ${cards}
+    </div>
+${pageFooter(dataDate, marketLinks)}`;
+
+    fs.mkdirSync(path.join(DIST_DIR, 'rankings'), { recursive: true });
+    fs.writeFileSync(path.join(DIST_DIR, 'rankings', 'index.html'), html, 'utf8');
+    rankingsUrls.push({ path: canonicalPath, priority: '0.9', changefreq: 'daily', lastmod: dataDate });
+  }
+
+  // ---- /rankings/<cc>/ and /rankings/<cc>/<genre>/ -------------------------
+  for (const mk of rankingsManifest.marketList) {
+    const cc = mk.code;
+    const file = path.join(RANKINGS_DATA_DIR, `${cc}.json`);
+    if (!fs.existsSync(file)) continue;
+    let data;
+    try {
+      data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (err) {
+      console.warn(`build-static: rankings data unreadable for ${cc}`);
+      continue;
+    }
+    const overall = data.charts['paid:all'];
+    if (!overall || !Array.isArray(overall.rows)) continue;
+
+    const outDir = path.join(DIST_DIR, 'rankings', cc);
+    fs.mkdirSync(outDir, { recursive: true });
+
+    // overall page
+    {
+      const canonicalPath = `/rankings/${cc}/`;
+      const rows = overall.rows;
+      const official = Number(overall.official) || 0;
+      const estCount = Math.max(0, rows.length - official);
+      const top1 = rkAppMeta(String(rows[0][1]));
+      const newCount = rows.filter((r) => r[4] === 'new').length;
+      const risers = rows
+        .filter((r) => typeof r[4] === 'number' && r[4] > 0)
+        .sort((a, b) => b[4] - a[4])
+        .slice(0, 5);
+      const avgUsd = rows.reduce((s, r) => s + (Number(r[3]) || 0), 0) / Math.max(1, rows.length);
+      const top10 = rows.slice(0, 10).map((r, i) => `${i + 1}. ${rkAppMeta(String(r[1])).name}`).join(' · ');
+      const title = `${data.en} Top 500 Paid iPhone Apps (${dataDate}) · Full Chart · PaidAppHunt`;
+      const description = clampText(
+        `The complete Top 500 paid App Store chart for ${data.en} on ${dataDate}: #1 ${top1.name}, ${rkNum(rows.length)} ranked apps, ${newCount} new entries, average price ≈${avgUsd.toFixed(2)}. Exact ranks 1–${official} + calibrated estimated tail. Daily deltas, local prices and ratings.`,
+        158,
+      );
+      const genreChips = RANKINGS_GENRES.map((g) => {
+        const has = data.charts[`paid:${g.id}`] && data.charts[`paid:${g.id}`].rows.length > 0;
+        return has ? `<a class="rk-chip" href="/rankings/${cc}/${g.slug}/">${escapeHtml(g.name)} Top 500</a>` : '';
+      }).join('');
+      const jsonLd = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'PaidAppHunt', item: `${SITE_URL}/` },
+              { '@type': 'ListItem', position: 2, name: 'Top 500 Rankings', item: `${SITE_URL}/rankings/` },
+              { '@type': 'ListItem', position: 3, name: `${data.en} Top 500 Paid Apps`, item: `${SITE_URL}${canonicalPath}` },
+            ],
+          },
+          {
+            '@type': 'ItemList',
+            name: `${data.en} Top 500 Paid iPhone Apps`,
+            numberOfItems: rows.length,
+            itemListOrder: 'https://schema.org/ItemListOrderAscending',
+            itemListElement: rows.slice(0, 20).map((r) => ({
+              '@type': 'ListItem',
+              position: Number(r[0]),
+              name: rkAppMeta(String(r[1])).name,
+              url: `${SITE_URL}/app/${String(r[1])}/`,
+            })),
+          },
+          {
+            '@type': 'Dataset',
+            name: `PaidAppHunt ${data.en} paid Top 500 (${dataDate})`,
+            description: `Ranked rows with local price, approximate USD, rating, day-over-day rank delta; ranks 1–${official} exact, ${estCount} estimated tail rows flagged.`,
+            url: `${SITE_URL}${canonicalPath}`,
+            isAccessibleForFree: true,
+            creator: { '@type': 'Organization', name: 'PaidAppHunt', url: SITE_URL },
+          },
+        ],
+      };
+
+      const html = `${pageHead({ title, description, canonicalPath, jsonLd, lang: 'en' })}
+    <div class="rk-crumb"><a href="/rankings/">Top 500 Rankings</a> / ${escapeHtml(data.en)}</div>
+    <h1>${escapeHtml(data.en)} · Top 500 Paid iPhone Apps</h1>
+    <p class="subtitle">Data snapshot ${escapeHtml(dataDate)} · ${rkNum(rows.length)} ranked rows (${rkNum(official)} exact Apple RSS head + ${rkNum(estCount)} estimated ≈) · currency ${escapeHtml(data.cur || 'USD')} · Avg price ≈${avgUsd.toFixed(2)} · ${rkNum(newCount)} new entries today.</p>
+    <p><b>Top 10:</b> ${escapeHtml(top10)}.</p>
+    <div class="rk-chips"><a class="rk-chip active" href="/rankings/${cc}/">Overall Top 500</a>${genreChips}</div>
+    <div class="rk-box"><h2>今日速览 / ${escapeHtml(data.en)} snapshot</h2>
+      <p><b>#1:</b> <a href="/app/${String(rows[0][1])}/">${escapeHtml(top1.name)}</a> (${escapeHtml(top1.developer || '—')}) — ${escapeHtml(String(rows[0][2] || ''))}${Number(rows[0][3]) > 0 ? ` ≈${Number(rows[0][3]).toFixed(2)}` : ''}. <b>New entries:</b> ${rkNum(newCount)} apps entered the paid Top 500 vs the previous snapshot.</p>
+      ${risers.length ? `<p><b>Top risers:</b> ${risers.map((r) => `${escapeHtml(rkAppMeta(String(r[1])).name)} (${r[0]}, ▲${r[4]})`).join(' · ')}.</p>` : ''}
+      <p>Browse the <a href="/market/${cc}/">${escapeHtml(data.en)} market hub</a>, the <a href="/category/">14 category hubs</a>, or today's <a href="/daily/">daily ranking report</a>.</p>
+    </div>
+    <h2>Full ranking · 1–${rkNum(rows.length)}</h2>
+    ${rkTableHtml(rows, { showGenre: true, cur: data.cur })}
+${rkMethodBox(official, estCount)}
+    <p class="meta-line">Live search &amp; 3D globe: <a href="/?market=${cc}">open ${escapeHtml(data.en)} in the interactive app →</a></p>
+${pageFooter(dataDate, marketLinks)}`;
+
+      fs.writeFileSync(path.join(outDir, 'index.html'), html, 'utf8');
+      rankingsOverallWritten += 1;
+      rankingsUrls.push({ path: canonicalPath, priority: '0.8', changefreq: 'daily', lastmod: dataDate });
+    }
+
+    // category pages
+    for (const g of RANKINGS_GENRES) {
+      const chart = data.charts[`paid:${g.id}`];
+      if (!chart || !Array.isArray(chart.rows) || chart.rows.length === 0) continue;
+      const rows = chart.rows;
+      const official = Number(chart.official) || 0;
+      const estCount = Math.max(0, rows.length - official);
+      const bounded = Boolean(chart.bounded) || rows.length < 500;
+      const canonicalPath = `/rankings/${cc}/${g.slug}/`;
+      const title = `Top ${rkNum(rows.length)} Paid ${g.name} Apps in ${data.en} (${dataDate}) · PaidAppHunt`;
+      const description = clampText(
+        `${data.en} paid ${g.name} chart for ${dataDate}: #1 ${rkAppMeta(String(rows[0][1])).name}; ${rkNum(rows.length)} ranked ${g.name.toLowerCase()} apps with local prices, USD estimates, ratings and daily rank deltas. Exact ranks 1–${official} + calibrated tail.`,
+        158,
+      );
+      const top3 = rows.slice(0, 3).map((r, i) => `#${i + 1} ${rkAppMeta(String(r[1])).name} (${String(r[2] || '')})`).join(' · ');
+      const genreChips = RANKINGS_GENRES.map((gg) => {
+        const has = data.charts[`paid:${gg.id}`] && data.charts[`paid:${gg.id}`].rows.length > 0;
+        return has ? `<a class="rk-chip${gg.id === g.id ? ' active' : ''}" href="/rankings/${cc}/${gg.slug}/">${escapeHtml(gg.name)}</a>` : '';
+      }).join('');
+      const jsonLd = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+              { '@type': 'ListItem', position: 1, name: 'PaidAppHunt', item: `${SITE_URL}/` },
+              { '@type': 'ListItem', position: 2, name: 'Top 500 Rankings', item: `${SITE_URL}/rankings/` },
+              { '@type': 'ListItem', position: 3, name: `${data.en} Top 500`, item: `${SITE_URL}/rankings/${cc}/` },
+              { '@type': 'ListItem', position: 4, name: `${g.name} Top 500`, item: `${SITE_URL}${canonicalPath}` },
+            ],
+          },
+          {
+            '@type': 'ItemList',
+            name: `${data.en} Top ${rows.length} Paid ${g.name} Apps`,
+            numberOfItems: rows.length,
+            itemListOrder: 'https://schema.org/ItemListOrderAscending',
+            itemListElement: rows.slice(0, 20).map((r) => ({
+              '@type': 'ListItem',
+              position: Number(r[0]),
+              name: rkAppMeta(String(r[1])).name,
+              url: `${SITE_URL}/app/${String(r[1])}/`,
+            })),
+          },
+          {
+            '@type': 'Dataset',
+            name: `PaidAppHunt ${data.en} ${g.name} paid chart (${dataDate})`,
+            description: `${rows.length} ranked rows; ranks 1–${official} exact Apple RSS, ${estCount} estimated tail rows flagged; ${bounded ? 'bounded by tracked paid-app universe.' : 'full Top 500.'}`,
+            url: `${SITE_URL}${canonicalPath}`,
+            isAccessibleForFree: true,
+            creator: { '@type': 'Organization', name: 'PaidAppHunt', url: SITE_URL },
+          },
+        ],
+      };
+
+      const html = `${pageHead({ title, description, canonicalPath, jsonLd, lang: 'en' })}
+    <div class="rk-crumb"><a href="/rankings/">Top 500 Rankings</a> / <a href="/rankings/${cc}/">${escapeHtml(data.en)}</a> / ${escapeHtml(g.name)}</div>
+    <h1>${escapeHtml(data.en)} · Top ${rkNum(rows.length)} Paid ${escapeHtml(g.name)} Apps</h1>
+    <p class="subtitle">Data snapshot ${escapeHtml(dataDate)} · ${rkNum(rows.length)} ranked rows (${rkNum(official)} exact + ${rkNum(estCount)} estimated ≈) · category: ${escapeHtml(g.name)} (${g.id}).</p>
+    <p><b>Top 3:</b> ${escapeHtml(top3)}.</p>
+    ${bounded ? `<p class="rk-bounded">本页列出的是已追踪付费应用库中该分类的全部 ${rkNum(rows.length)} 款应用（品类付费总量不足 500，无法凑满 500 行；已全部按可核实信号排序）。</p>` : ''}
+    <div class="rk-chips"><a class="rk-chip" href="/rankings/${cc}/">Overall Top 500</a>${genreChips}</div>
+    <h2>${escapeHtml(g.name)} ranking · 1–${rkNum(rows.length)}</h2>
+    ${rkTableHtml(rows, { showGenre: false, cur: data.cur })}
+${rkMethodBox(official, estCount, bounded ? `本分类在已追踪的付费应用库中共 ${rows.length} 款，已达品类上限（bounded）。` : '')}
+    <p class="meta-line">Also see: <a href="/category/${g.slug}/">${escapeHtml(g.name)} cross-country hub</a> · <a href="/rankings/${cc}/">${escapeHtml(data.en)} overall Top 500</a> · <a href="/daily/">daily ranking report</a></p>
+${pageFooter(dataDate, marketLinks)}`;
+
+      const gDir = path.join(outDir, g.slug);
+      fs.mkdirSync(gDir, { recursive: true });
+      fs.writeFileSync(path.join(gDir, 'index.html'), html, 'utf8');
+      rankingsCategoryWritten += 1;
+      rankingsUrls.push({ path: canonicalPath, priority: '0.6', changefreq: 'daily', lastmod: dataDate });
+    }
+  }
+  console.log(
+    `build-static appendix: wrote ${rankingsOverallWritten} country Top-500 pages + ${rankingsCategoryWritten} category Top-500 pages + rankings hub`,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Daily ranking reports: /daily/ hub + /daily/<date>/
+// Source markdown: content/daily/<date>.md (scripts/build-daily-report.mjs)
+// ---------------------------------------------------------------------------
+const DAILY_CONTENT_DIR = path.resolve('content/daily');
+const dailyReports = [];
+if (fs.existsSync(DAILY_CONTENT_DIR)) {
+  const dailyFiles = fs
+    .readdirSync(DAILY_CONTENT_DIR)
+    .filter((f) => /\.md$/i.test(f))
+    .sort()
+    .reverse();
+  for (const file of dailyFiles) {
+    const raw = fs.readFileSync(path.join(DAILY_CONTENT_DIR, file), 'utf8');
+    const parsed = parseMarkdownFrontMatter(raw);
+    const fm = parsed.data || {};
+    const date = String(fm.date || file.replace(/\.md$/i, ''));
+    const rawBody = parsed.body || '';
+    const rendered = renderMarkdownBody(rawBody);
+    const { html: bodyHtml, toc: dailyToc } = addHeadingIdsAndToc(rendered);
+    const title = String(fm.title || `${date} 全球付费 App 榜单日报`);
+    dailyReports.push({
+      date,
+      dataDate: String(fm.data_date || date),
+      prevDate: String(fm.prev_date || ''),
+      title,
+      summary: String(fm.summary || ''),
+      wordCount: Number(fm.word_count) || rawBody.replace(/\s+/g, '').length,
+      markets: Number(fm.markets) || 40,
+      rows: Number(fm.rows) || 0,
+      rawBody,
+      bodyHtml,
+      toc: dailyToc,
+    });
+  }
+}
+const dailyUrls = [];
+let dailyPagesWritten = 0;
+if (dailyReports.length > 0) {
+  const latestDataDate = dailyReports[0].dataDate || dataDate;
+  dailyReports.forEach((doc, idx) => {
+    const canonicalPath = `/daily/${doc.date}/`;
+    const title = clampText(`${doc.title} · PaidAppHunt`, 100);
+    const description = clampText(
+      doc.summary ||
+        `${doc.date} 全球付费 App 榜单日报：40 个国家/地区 Top 500 付费榜的名次异动、上升榜、新上榜、分类轮动与下一交易日推演。`,
+      158,
+    );
+    const articleNode = {
+      '@type': 'Article',
+      headline: doc.title,
+      description: doc.summary || description,
+      inLanguage: 'zh-CN',
+      datePublished: doc.date,
+      dateModified: doc.date,
+      wordCount: doc.wordCount,
+      articleSection: '每日全球付费 App 榜单日报',
+      author: { '@type': 'Organization', name: 'PaidAppHunt 数据组', url: `${SITE_URL}/` },
+      publisher: { '@type': 'Organization', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+      mainEntityOfPage: `${SITE_URL}${canonicalPath}`,
+      image: `${SITE_URL}/og-image.png`,
+      about: {
+        '@type': 'Dataset',
+        name: 'PaidAppHunt 40-country Apple App Store Top Paid 500 daily rankings',
+        description:
+          'Daily Top 500 paid-app rankings for 40 Apple App Store storefronts plus 14 category charts, combining exact official RSS heads with calibrated estimated tails.',
+        temporalCoverage: doc.dataDate,
+        spatialCoverage: '40 Apple App Store storefronts',
+        creator: { '@type': 'Organization', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+      },
+    };
+    const jsonLd = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'WebPage',
+          name: title,
+          url: `${SITE_URL}${canonicalPath}`,
+          description,
+          inLanguage: 'zh-CN',
+          dateModified: doc.date,
+          isPartOf: { '@type': 'WebSite', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+          mainEntity: articleNode,
+        },
+        articleNode,
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+            { '@type': 'ListItem', position: 2, name: '每日榜单日报', item: `${SITE_URL}/daily/` },
+            { '@type': 'ListItem', position: 3, name: doc.title, item: `${SITE_URL}${canonicalPath}` },
+          ],
+        },
+        {
+          '@type': 'Dataset',
+          name: `PaidAppHunt Top 500 paid rankings snapshot ${doc.dataDate}`,
+          description: `40 storefronts × (Top Paid 500 + 14 category Top 500) daily rankings snapshot dated ${doc.dataDate}.`,
+          temporalCoverage: doc.dataDate,
+          spatialCoverage: '40 Apple App Store storefronts',
+          isAccessibleForFree: true,
+          creator: { '@type': 'Organization', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+          distribution: [
+            {
+              '@type': 'DataDownload',
+              encodingFormat: 'application/json',
+              contentUrl: `${SITE_URL}/data/rankings/index.json`,
+            },
+          ],
+        },
+      ],
+    };
+    const viewSlug = `daily-${doc.date}`;
+    const newer = idx > 0 ? dailyReports[idx - 1] : null;
+    const older = idx + 1 < dailyReports.length ? dailyReports[idx + 1] : null;
+    const navLinks = [
+      newer ? `<li><a href="/daily/${newer.date}/">← 更新一期：${escapeHtml(newer.date)} 日报</a></li>` : '',
+      older ? `<li><a href="/daily/${older.date}/">更早一期：${escapeHtml(older.date)} 日报 →</a></li>` : '',
+      `<li><a href="/daily/">全部榜单日报</a></li>`,
+      `<li><a href="/rankings/">40 国 × 14 分类 Top 500 榜单总览</a></li>`,
+      `<li><a href="/teardown/">付费 App 深度拆解</a></li>`,
+    ]
+      .filter(Boolean)
+      .join('\n          ');
+    const viewScriptHtml = `      <script>
+      (function(){
+        var slug = ${JSON.stringify(viewSlug)};
+        var nodes = document.querySelectorAll('[data-view-slug="' + slug + '"]');
+        if (!nodes.length) return;
+        function fmt(n){ try { return Number(n).toLocaleString('en-US'); } catch (e) { return String(n); } }
+        function render(d){
+          if (!d || !d.ok) return;
+          var text = '阅读 ' + fmt(Number(d.total) || 0) + (Number(d.today) > 0 ? ' · 今日 ' + fmt(Number(d.today)) : '');
+          for (var i = 0; i < nodes.length; i++) nodes[i].textContent = text;
+        }
+        var key = 'pah_tv_' + slug;
+        var seen = false;
+        try { seen = window.sessionStorage.getItem(key) === '1'; } catch (e) {}
+        if (seen) {
+          fetch('/api/track/views?slug=' + encodeURIComponent(slug), { credentials: 'omit' }).then(function(r){ return r.ok ? r.json() : null; }).then(render).catch(function(){});
+          return;
+        }
+        fetch('/api/track/view', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', body: JSON.stringify({ slug: slug, kind: 'teardown' }) })
+          .then(function(r){ return r.ok ? r.json() : null; })
+          .then(function(d){ if (d && d.ok) { try { window.sessionStorage.setItem(key, '1'); } catch (e) {} render(d); } })
+          .catch(function(){});
+      })();
+      </script>`;
+    const html = `${pageHead({ title, description, canonicalPath, jsonLd, lang: 'zh-CN' })}
+    <style>${TEARDOWN_ARTICLE_CSS}</style>
+    <div class="td-layout">
+      <article class="teardown">
+        <div class="hero">
+          <div>
+            <h1>${escapeHtml(doc.title)}</h1>
+            <p class="subtitle">PaidAppHunt 数据组 · 数据快照 ${escapeHtml(doc.dataDate)}${doc.prevDate ? `（基线 ${escapeHtml(doc.prevDate)}）` : ''} · 覆盖 ${doc.markets} 个市场 · 约 ${Intl.NumberFormat('en').format(doc.wordCount)} 字</p>
+          </div>
+        </div>
+        <ul class="chips">
+          <li><a href="/daily/">每日榜单日报</a></li>
+          <li><a href="/rankings/">40 国 Top 500 榜单</a></li>
+          <li><a href="/teardown/">付费 App 深度拆解</a></li>
+        </ul>
+        <p class="meta-line td-stats-row"><span class="td-views" data-view-slug="${escapeHtml(viewSlug)}"></span><a href="/analytics/">阅读量与搜索分析 →</a></p>
+        <div class="prose">
+${doc.bodyHtml}
+        </div>
+        <h2>继续阅读</h2>
+        <ul class="rel">
+          ${navLinks}
+        </ul>
+${viewScriptHtml}
+      </article>
+    </div>
+${pageFooter(dataDate, marketLinks)}`;
+    const dir = path.join(DIST_DIR, 'daily', doc.date);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'index.html'), html, 'utf8');
+    dailyPagesWritten += 1;
+    dailyUrls.push({ path: canonicalPath, priority: '0.7', changefreq: 'monthly', lastmod: doc.date });
+  });
+
+  // Hub: /daily/
+  {
+    const canonicalPath = '/daily/';
+    const hubTitle = clampText('全球付费 App 榜单日报 — 每日 40 国 Top 500 排名异动与趋势推演 · PaidAppHunt', 75);
+    const hubDescription = clampText(
+      '每日更新的全球付费 App 榜单日报：覆盖 40 个国家/地区 Top 500 付费榜的名次异动、上升榜、新上榜、分类轮动、价格结构与区域对比，并给出下一交易日的量化观察名单。',
+      158,
+    );
+    const itemList = dailyReports.map((doc, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: doc.title,
+      url: `${SITE_URL}/daily/${doc.date}/`,
+    }));
+    const hubJsonLd = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'CollectionPage',
+          name: hubTitle,
+          url: `${SITE_URL}${canonicalPath}`,
+          description: hubDescription,
+          inLanguage: 'zh-CN',
+          isPartOf: { '@type': 'WebSite', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+          mainEntity: { '@type': 'ItemList', itemListElement: itemList },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+            { '@type': 'ListItem', position: 2, name: '每日榜单日报', item: `${SITE_URL}${canonicalPath}` },
+          ],
+        },
+        {
+          '@type': 'Dataset',
+          name: 'PaidAppHunt 40-country App Store Top 500 daily rankings',
+          description:
+            'Daily Top 500 paid-app rankings for 40 Apple App Store storefronts plus 14 category charts (exact official RSS heads + calibrated estimated tails).',
+          temporalCoverage: latestDataDate,
+          spatialCoverage: '40 Apple App Store storefronts',
+          isAccessibleForFree: true,
+          creator: { '@type': 'Organization', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+          distribution: [
+            { '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${SITE_URL}/data/rankings/index.json` },
+          ],
+        },
+      ],
+    };
+    const cards = dailyReports
+      .map(
+        (doc) => `        <div class="rk-card">
+          <a class="cc" href="/daily/${doc.date}/">${escapeHtml(doc.date)} 日报</a>
+          <div class="top">${escapeHtml(clampText(doc.summary || doc.title, 110))}</div>
+          <div class="links"><a href="/daily/${doc.date}/">阅读全文 →</a><span>${Intl.NumberFormat('en').format(doc.wordCount)} 字</span></div>
+        </div>`,
+      )
+      .join('\n');
+    const hubHtml = `${pageHead({ title: hubTitle, description: hubDescription, canonicalPath, jsonLd: hubJsonLd, lang: 'zh-CN' })}
+    <p class="rk-crumb"><a href="/">Home</a> › 每日榜单日报</p>
+    <h1>全球付费 App 榜单日报</h1>
+    <p class="subtitle">每天一篇：40 个国家/地区 × Top 500 付费榜的名次异动、跨市场共振、新上榜、分类轮动与价格结构，附下一交易日的量化观察名单。</p>
+    <div class="rk-stat-grid">
+      <div class="rk-stat"><b>${dailyReports.length}</b><span>已发布日报（篇）</span></div>
+      <div class="rk-stat"><b>${dailyReports[0].markets}</b><span>覆盖国家/地区</span></div>
+      <div class="rk-stat"><b>${Intl.NumberFormat('en').format(dailyReports[0].rows || 20000)}</b><span>每期覆盖榜位</span></div>
+      <div class="rk-stat"><b>${escapeHtml(latestDataDate)}</b><span>最新数据快照</span></div>
+    </div>
+    <div class="rk-box">
+      <h2>每期日报看什么</h2>
+      <p>① 今日摘要（跨国共振、单市场爆点、新上榜供给、价格结构）；② 40 国 / 地区榜单速览（冠军、Top 10 均价、新上榜与上升条目）；③ 重点市场 Top 10 解读（美国、中国大陆、日本、英国、德国、法国、韩国、中国香港、中国台湾、印度）；④ 跨市场上升榜与新上榜观察；⑤ 14 个分类榜轮动；⑥ 价格带与 5 大区域横截面；⑦ 下一交易日观察名单与推演。</p>
+      <p>数据口径：每国整体榜与 14 个分类榜均为 Top 500 —— Apple RSS 实时返回的官方头部（约 1–99 名）逐位精确，约 100–500 名的尾部由同分类跨国位次中位数与全榜名次比校准推演并标注 ≈。逐位排名请查阅 <a href="/rankings/">Top 500 榜单总览</a> 与各国页面。</p>
+    </div>
+    <h2>全部日报</h2>
+    <div class="rk-cards">
+${cards}
+    </div>
+    <div class="cta-row">
+      <a class="cta" href="/rankings/">浏览 40 国 × 14 分类 Top 500 榜单 →</a>
+      <a class="cta secondary" href="/teardown/">阅读付费 App 深度拆解</a>
+      <a class="cta secondary" href="/search">全站搜索</a>
+    </div>
+${pageFooter(dataDate, marketLinks)}`;
+    fs.mkdirSync(path.join(DIST_DIR, 'daily'), { recursive: true });
+    fs.writeFileSync(path.join(DIST_DIR, 'daily', 'index.html'), hubHtml, 'utf8');
+    dailyUrls.unshift({ path: canonicalPath, priority: '0.8', changefreq: 'daily', lastmod: latestDataDate });
+  }
+  console.log(`build-static appendix: wrote ${dailyPagesWritten} daily ranking reports + /daily/ hub`);
+}
+
 // ---------------------------------------------------------------------------
 // Custom HTTP 404 page: dist/404.html (PAH-R01 — real HTTP 404 on Cloudflare Pages)
 // ---------------------------------------------------------------------------
@@ -2575,6 +3232,8 @@ const rawSitemapEntries = [
   ...marketEntries.map(([code]) => ({ path: `/market/${code}/`, priority: '0.8', changefreq: 'daily', lastmod: dataDate })),
   ...topAppIds.map((id) => ({ path: `/app/${id}/`, priority: '0.6', changefreq: 'daily', lastmod: dataDate })),
   ...categoryHubUrls.map((entry) => ({ ...entry, lastmod: dataDate })),
+  ...rankingsUrls,
+  ...dailyUrls,
   ...teardownSitemapUrls,
   ...tagHubUrls,
 ];
@@ -2641,6 +3300,8 @@ const llmdTxt = `# PaidAppHunt
 - Category hubs (14 genres): https://paidapphunt.com/category/
 - Curated scenario tags (60 hubs): https://paidapphunt.com/tag/
 - App research pages: https://paidapphunt.com/app/<apple-track-id>/
+- Top 500 paid-app rankings (40 countries × overall + 14 category charts, static HTML + JSON): https://paidapphunt.com/rankings/ · country page: /rankings/<cc>/ · category page: /rankings/<cc>/<genre-slug>/ · manifest: https://paidapphunt.com/data/rankings/index.json
+- Daily global ranking report (Simplified Chinese, one long-form analysis per data day: risers, new entries, category rotation, price structure, regional comparison, next-session watchlist): https://paidapphunt.com/daily/
 
 ## Most-charted paid apps right now
 
@@ -2680,6 +3341,25 @@ ${teardownDocs
   .join('\n')}
 `;
   fs.appendFileSync(path.join(DIST_DIR, 'llms.txt'), llmsTeardownSection, 'utf8');
+}
+
+// --- daily ranking reports section (appended): llms.txt daily listing ---
+if (dailyReports.length > 0) {
+  const llmsDailySection = `
+
+## 每日榜单日报板块（Daily Ranking Reports — 简体中文）
+
+- 每天一篇全球付费 App 榜单日报：基于 40 个国家/地区 Apple App Store Top Paid 500（官方精确头部 + ≈ 校准推演尾部）与 14 个分类榜，拆解当日名次异动、跨市场上升榜、新上榜、跌幅榜、分类轮动、价格带与区域对比，并给出下一交易日观察名单。
+- 榜单总览（40 国整体 + 560 个分类 Top 500 静态页）：https://paidapphunt.com/rankings/
+- 日报板块首页（CollectionPage + ItemList JSON-LD）：https://paidapphunt.com/daily/
+${dailyReports
+  .map(
+    (doc) =>
+      `- ${doc.title}：https://paidapphunt.com/daily/${doc.date}/ — 约 ${doc.wordCount} 字，数据快照 ${doc.dataDate}（基线 ${doc.prevDate || '上一交易日'}）`,
+  )
+  .join('\n')}
+`;
+  fs.appendFileSync(path.join(DIST_DIR, 'llms.txt'), llmsDailySection, 'utf8');
 }
 
 // ---------------------------------------------------------------------------

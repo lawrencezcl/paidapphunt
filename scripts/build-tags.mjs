@@ -593,6 +593,36 @@ function loadTeardowns() {
   return list;
 }
 
+function loadDailyReports() {
+  const dir = path.join(ROOT, 'content/daily');
+  if (!fs.existsSync(dir)) return [];
+  const list = [];
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort().reverse()) {
+    const raw = fs.readFileSync(path.join(dir, file), 'utf8');
+    const fm = parseFrontMatter(raw);
+    const rawBody = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+    const { text: plainBody, headings } = markdownToPlain(rawBody);
+    const date = String(fm.date || file.replace(/\.md$/, ''));
+    const wordCount = Number(fm.word_count) || String(rawBody).replace(/\s+/g, '').length;
+    list.push({
+      slug: `daily-${date}`,
+      url: `/daily/${date}/`,
+      title: String(fm.title || `${date} 全球付费 App 榜单日报`),
+      appId: '',
+      appName: String(fm.app_name || '全球付费 App 榜单日报'),
+      dev: 'PaidAppHunt 数据组',
+      genreId: '',
+      date,
+      summary: String(fm.summary || ''),
+      wordCount,
+      tags: [],
+      headings,
+      body: plainBody,
+    });
+  }
+  return list;
+}
+
 function priceTagFor(usPrice) {
   const p = Number(usPrice);
   if (!Number.isFinite(p) || p <= 0) return 'price-free-iap';
@@ -754,6 +784,8 @@ function main() {
 
   // --- Teardown (article) auto-tagging & full-text index ------------------
   const teardownDocs = loadTeardowns();
+  const dailyDocs = loadDailyReports();
+  const fulltextDocs = [...teardownDocs, ...dailyDocs];
   const teardownTags = {};
   const teardownInverted = new Map(tagDefs.map((t) => [t.id, []]));
   for (const tt of TEARDOWN_TOPIC_TAGS) teardownInverted.set(tt.id, []);
@@ -847,9 +879,10 @@ function main() {
 
   const fulltextPayload = {
     generatedAt,
-    totalDocs: teardownDocs.length,
-    docs: teardownDocs.map((doc) => ({
+    totalDocs: fulltextDocs.length,
+    docs: fulltextDocs.map((doc) => ({
       slug: doc.slug,
+      ...(doc.url ? { url: doc.url } : {}),
       title: doc.title,
       appId: doc.appId,
       appName: doc.appName,
@@ -880,6 +913,7 @@ function main() {
   console.log(`Apps indexed: ${appRows.length}, markets: ${marketsList.length}, teardowns: ${teardownDocs.length}`);
   console.log(`tags.json:           raw ${formatBytes(Buffer.byteLength(tagsJson, 'utf8'))} · gzip ${formatBytes(gzipSize(tagsJson))}`);
   console.log(`search-index.json:   raw ${formatBytes(Buffer.byteLength(searchJson, 'utf8'))} · gzip ${formatBytes(gzipSize(searchJson))}`);
+  console.log(`Full-text docs: ${fulltextDocs.length} (teardowns ${teardownDocs.length} + daily reports ${dailyDocs.length})`);
   console.log(`fulltext-index.json: raw ${formatBytes(Buffer.byteLength(fulltextJson, 'utf8'))} · gzip ${formatBytes(gzipSize(fulltextJson))}`);
   console.log('\nTeardown topic tag counts:');
   console.log(

@@ -10,6 +10,8 @@
 
 export interface FulltextDoc {
   slug: string;
+  /** Optional canonical URL when the document is not a /teardown/<slug>/ article (e.g. daily ranking reports). */
+  url?: string;
   title: string;
   appId: string;
   appName: string;

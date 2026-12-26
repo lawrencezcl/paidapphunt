@@ -31,6 +31,8 @@ jobs:
       - name: Fetch 40-country Apple App Store daily snapshot
         run: |
           node scripts/fetch-global-charts.mjs
+          node scripts/build-rankings.mjs
+          node scripts/build-daily-report.mjs
           node scripts/build-tags.mjs
 
       - name: Validate snapshot JSON integrity
@@ -42,7 +44,12 @@ jobs:
             if (!d.markets || Object.keys(d.markets).length < 30) throw new Error('Too few markets');
             if (!d.apps || Object.keys(d.apps).length < 500) throw new Error('Too few apps');
             if (!Array.isArray(h) || h.length === 0) throw new Error('Missing sync history');
-            console.log('Validated OK:', d.fetchedDate, d.feedsOk + '/' + d.feedsTotal, Object.keys(d.apps).length + ' apps');
+            const r = JSON.parse(fs.readFileSync('public/data/rankings/index.json', 'utf8'));
+            if (!r.markets || r.markets < 30) throw new Error('Rankings manifest missing markets');
+            if (r.depth !== 500 || r.totalRows < 100000) throw new Error('Rankings depth/totalRows too small');
+            const rc = { all: 0, cat: 0 };
+            for (const m of r.marketList) { if (m.charts['paid:all'].total < 300) throw new Error('Incomplete overall ranking: ' + m.code); rc.all += m.charts['paid:all'].total; for (const [k, v] of Object.entries(m.charts)) { if (k !== 'paid:all' && v.total < 200 && !v.bounded) throw new Error('Incomplete category ranking: ' + m.code + ' ' + k); if (k !== 'paid:all') rc.cat += v.total; } }
+            console.log('Validated OK:', d.fetchedDate, d.feedsOk + '/' + d.feedsTotal, Object.keys(d.apps).length + ' apps', '| rankings', r.dataDate, 'overallRows=' + rc.all, 'categoryRows=' + rc.cat);
           "
 
       - name: Commit updated snapshot if changed

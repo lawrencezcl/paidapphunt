@@ -5,13 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/build-tags.mjs && vite build && node scripts/build-static.mjs",
+    "build": "node scripts/build-rankings.mjs && node scripts/build-daily-report.mjs && node scripts/build-tags.mjs && vite build && node scripts/build-static.mjs",
     "preview": "vite preview",
-    "sync": "node scripts/fetch-global-charts.mjs",
+    "sync": "node scripts/fetch-global-charts.mjs && node scripts/build-rankings.mjs && node scripts/build-daily-report.mjs && node scripts/build-tags.mjs",
     "tags": "node scripts/build-tags.mjs",
     "outreach": "node scripts/export-outreach.mjs",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/*.test.ts functions/_lib/*.test.ts"
+    "test": "tsx --test src/lib/*.test.ts functions/_lib/*.test.ts",
+    "rankings": "node scripts/build-rankings.mjs",
+    "daily": "node scripts/build-daily-report.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.546.0",

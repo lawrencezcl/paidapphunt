@@ -696,11 +696,13 @@ export function SearchView({
                   .filter((meta): meta is TagMeta => Boolean(meta))
                   .sort((a, b) => (a.group === 'topic' ? -1 : 0) - (b.group === 'topic' ? -1 : 0));
                 return (
-                  <button
+                  <a
                     key={doc.slug}
-                    type="button"
-                    onClick={() => {
+                    href={doc.url || `/teardown/${doc.slug}/`}
+                    onClick={(e) => {
                       trackClick('teardown', doc.slug);
+                      if (doc.url) return;
+                      e.preventDefault();
                       onOpenTeardown(doc.slug);
                     }}
                     className="flex flex-col gap-2 rounded-2xl border p-4 text-left cursor-pointer transition-colors hover:bg-[var(--surface-muted)]"
@@ -750,7 +752,7 @@ export function SearchView({
                         ))}
                       </div>
                     )}
-                  </button>
+                  </a>
                 );
               })}
             </div>
