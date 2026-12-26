@@ -37,6 +37,7 @@ const OUT_DIR = path.join(DATA_DIR, 'rankings');
 const OUT_INDEX = path.join(OUT_DIR, 'index.json');
 const DEPTH = 500;
 const FALLBACK_RATIO = 0.28;
+const FORCE = process.argv.includes('--force');
 
 const GENRES = [
   { id: '6007', slug: 'productivity', name: 'Productivity', zh: '效率' },
@@ -134,6 +135,34 @@ let totalEstimated = 0;
 let marketsShort = 0;
 
 for (const [cc, market] of Object.entries(markets)) {
+  // Idempotent: keep an existing same-day market file untouched (rebuilt only with --force)
+  if (!FORCE && fs.existsSync(path.join(OUT_DIR, `${cc}.json`))) {
+    const ex = safeJson(path.join(OUT_DIR, `${cc}.json`));
+    if (ex && ex.dataDate === dataDate && ex.depth === DEPTH && ex.charts) {
+      let mt = 0;
+      let mo = 0;
+      const chartsM = {};
+      for (const [k, v] of Object.entries(ex.charts)) {
+        const n = Array.isArray(v.rows) ? v.rows.length : 0;
+        mt += n;
+        mo += Math.min(n, Number(v.official) || 0);
+        chartsM[k] = { total: n, official: v.official, ...(v.bounded ? { bounded: true } : {}) };
+      }
+      totalRows += mt;
+      totalOfficial += mo;
+      totalEstimated += mt - mo;
+      manifestMarkets.push({
+        code: ex.code || cc,
+        zh: ex.zh || market.zh || cc.toUpperCase(),
+        en: ex.en || market.en || cc.toUpperCase(),
+        cur: ex.cur || market.cur || 'USD',
+        totalRows: mt,
+        officialRows: mo,
+        charts: chartsM,
+      });
+      continue;
+    }
+  }
   const prev = readPrevRankings(cc);
   const paidAll = (market.charts || {})['paid:all'] || [];
   const stat = paidAllStats[cc] || {};
@@ -291,10 +320,14 @@ for (const [cc, market] of Object.entries(markets)) {
   });
 }
 
+const prevIndex = safeJson(OUT_INDEX);
 const manifest = {
   schema: 1,
   dataDate,
-  generatedAt: new Date().toISOString(),
+  generatedAt:
+    prevIndex && prevIndex.dataDate === dataDate && prevIndex.generatedAt
+      ? prevIndex.generatedAt
+      : new Date().toISOString(),
   depth: DEPTH,
   markets: manifestMarkets.length,
   totalRows,
