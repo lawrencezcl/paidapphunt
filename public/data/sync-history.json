@@ -1,5 +1,89 @@
 [
   {
+    "date": "2026-12-26",
+    "fetchedAt": "2026-12-26T08:15:41.845Z",
+    "durationMs": 425879,
+    "countryCount": 40,
+    "feedsOk": 668,
+    "feedsTotal": 668,
+    "categoryFeeds": 560,
+    "totalRows": 75757,
+    "uniqueApps": 11248,
+    "newEntries": 11297,
+    "rankMovers": 52270,
+    "hasBaseline": true,
+    "avgPaidUsd": 6.06,
+    "paidAllAvgRows": 500,
+    "paidAllGte500": 40,
+    "paidAllGte200": 40,
+    "amtCountries": 0,
+    "enrichmentStats": {
+      "totalUnique": 11248,
+      "attempted": 11248,
+      "valid": 9516,
+      "trueZero": 1732,
+      "missing": 0,
+      "regionalRecovered": 2240,
+      "cacheReused": 0
+    },
+    "topRisers": [
+      {
+        "id": "557405467",
+        "name": "Network Analyzer Pro: IP Tools",
+        "countryCode": "ZA",
+        "chartKey": "paid:all",
+        "rank": 28,
+        "delta": 470,
+        "priceLabel": "R79.99"
+      },
+      {
+        "id": "1234266367",
+        "name": "iDrumTune Precision Drum Tuner",
+        "countryCode": "TW",
+        "chartKey": "paid:all",
+        "rank": 60,
+        "delta": 440,
+        "priceLabel": "$390.00"
+      },
+      {
+        "id": "6803329435",
+        "name": "Chromagraph Camera",
+        "countryCode": "IE",
+        "chartKey": "paid:all",
+        "rank": 28,
+        "delta": 438,
+        "priceLabel": "€14.99"
+      },
+      {
+        "id": "404990064",
+        "name": "SkyView®",
+        "countryCode": "SA",
+        "chartKey": "paid:all",
+        "rank": 62,
+        "delta": 426,
+        "priceLabel": "SAR 12.99"
+      },
+      {
+        "id": "1497016704",
+        "name": "Camera FrontBack",
+        "countryCode": "ID",
+        "chartKey": "paid:all",
+        "rank": 63,
+        "delta": 413,
+        "priceLabel": "Rp 59ribu"
+      },
+      {
+        "id": "639343132",
+        "name": "iConnectHue for Philips Hue",
+        "countryCode": "NL",
+        "chartKey": "paid:all",
+        "rank": 74,
+        "delta": 412,
+        "priceLabel": "€ 4,99"
+      }
+    ]
+  },
+  {
     "date": "2026-12-25",
     "fetchedAt": "2026-12-25T08:40:10.471Z",
     "durationMs": 414767,
