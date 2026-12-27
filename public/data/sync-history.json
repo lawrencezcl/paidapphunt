@@ -1,5 +1,89 @@
 [
   {
+    "date": "2026-12-27",
+    "fetchedAt": "2026-12-27T08:19:42.895Z",
+    "durationMs": 430083,
+    "countryCount": 40,
+    "feedsOk": 668,
+    "feedsTotal": 668,
+    "categoryFeeds": 560,
+    "totalRows": 75818,
+    "uniqueApps": 11309,
+    "newEntries": 11129,
+    "rankMovers": 51357,
+    "hasBaseline": true,
+    "avgPaidUsd": 6.01,
+    "paidAllAvgRows": 500,
+    "paidAllGte500": 40,
+    "paidAllGte200": 40,
+    "amtCountries": 0,
+    "enrichmentStats": {
+      "totalUnique": 11309,
+      "attempted": 11309,
+      "valid": 9545,
+      "trueZero": 1764,
+      "missing": 0,
+      "regionalRecovered": 2201,
+      "cacheReused": 0
+    },
+    "topRisers": [
+      {
+        "id": "6822738484",
+        "name": "Face Witness",
+        "countryCode": "NO",
+        "chartKey": "paid:all",
+        "rank": 29,
+        "delta": 467,
+        "priceLabel": "9,00 kr"
+      },
+      {
+        "id": "1489470545",
+        "name": "iFacialMocap",
+        "countryCode": "AT",
+        "chartKey": "paid:all",
+        "rank": 53,
+        "delta": 436,
+        "priceLabel": "8,99 €"
+      },
+      {
+        "id": "963034692",
+        "name": "Streaks",
+        "countryCode": "IL",
+        "chartKey": "paid:all",
+        "rank": 38,
+        "delta": 423,
+        "priceLabel": "₪19.90"
+      },
+      {
+        "id": "1449584007",
+        "name": "Koala Sampler • Beat Maker",
+        "countryCode": "CL",
+        "chartKey": "paid:all",
+        "rank": 49,
+        "delta": 405,
+        "priceLabel": "$5.990"
+      },
+      {
+        "id": "6751220549",
+        "name": "Norma Eléctrica Chilena",
+        "countryCode": "CL",
+        "chartKey": "paid:all",
+        "rank": 81,
+        "delta": 394,
+        "priceLabel": "$5.990"
+      },
+      {
+        "id": "6820145662",
+        "name": "PhotoUnlocked",
+        "countryCode": "ID",
+        "chartKey": "paid:all",
+        "rank": 52,
+        "delta": 380,
+        "priceLabel": "Rp 59ribu"
+      }
+    ]
+  },
+  {
     "date": "2026-12-26",
     "fetchedAt": "2026-12-26T08:15:41.845Z",
     "durationMs": 425879,
