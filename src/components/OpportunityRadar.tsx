@@ -11,6 +11,7 @@ interface OpportunityRadarProps {
   snapshot: GlobalSnapshot;
   tagsPayload: TagsPayload | null;
   teardownCount: number;
+  trueNewIds?: ReadonlySet<string> | null;
   locale: Locale;
   savedSet: ReadonlySet<string>;
   onToggleSave: (id: string) => void;
@@ -21,12 +22,13 @@ export function OpportunityRadar({
   snapshot,
   tagsPayload,
   teardownCount,
+  trueNewIds = null,
   locale,
   savedSet,
   onToggleSave,
   onSelectApp,
 }: OpportunityRadarProps) {
-  const radar = useMemo(() => computeOpportunityRadar(snapshot, 8), [snapshot]);
+  const radar = useMemo(() => computeOpportunityRadar(snapshot, 8, trueNewIds), [snapshot, trueNewIds]);
 
   const tagMap = useMemo(() => {
     const map = new Map<string, TagMeta>();

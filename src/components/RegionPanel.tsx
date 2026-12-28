@@ -52,12 +52,34 @@ export function RegionPanel({
         </div>
 
         <div className="text-right shrink-0">
-          <div className="font-mono-num text-lg font-bold" style={{ color: 'var(--accent)' }}>
-            {metric.avgUsd > 0 ? `$${metric.avgUsd.toFixed(2)}` : '$0'}
-          </div>
-          <div className="text-xs" style={{ color: 'var(--fg-muted)' }}>
-            {t.avgPrice}
-          </div>
+          {metric.chartKey.startsWith('grossing:') ? (
+            <>
+              <div className="text-sm font-bold" style={{ color: 'var(--accent)' }}>
+                {locale === 'zh' ? '内购为主' : 'IAP-led'}
+              </div>
+              <div className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                {locale === 'zh' ? '非买断单价口径' : 'In-app purchases'}
+              </div>
+            </>
+          ) : metric.chartKey.startsWith('free:') ? (
+            <>
+              <div className="text-sm font-bold" style={{ color: 'var(--good)' }}>
+                {locale === 'zh' ? '免费' : 'Free'}
+              </div>
+              <div className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                {locale === 'zh' ? '免费下载榜' : 'Top Free chart'}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="font-mono-num text-lg font-bold" style={{ color: 'var(--accent)' }}>
+                {metric.avgUsd > 0 ? `$${metric.avgUsd.toFixed(2)}` : '—'}
+              </div>
+              <div className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                {t.avgPrice}
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -86,9 +108,17 @@ export function RegionPanel({
         </div>
 
         <div className="rounded-xl p-2.5" style={{ background: 'var(--surface-muted)' }}>
-          <div style={{ color: 'var(--fg-muted)' }}>{locale === 'zh' ? '最高价' : 'Peak'}</div>
+          <div style={{ color: 'var(--fg-muted)' }}>
+            {metric.chartKey.startsWith('grossing:')
+              ? (locale === 'zh' ? '商业模式' : 'Model')
+              : (locale === 'zh' ? '最高价' : 'Peak')}
+          </div>
           <div className="mt-1 font-mono-num text-sm font-semibold">
-            {metric.maxUsd > 0 ? `$${metric.maxUsd.toFixed(1)}` : '$0'}
+            {metric.chartKey.startsWith('grossing:')
+              ? (locale === 'zh' ? '内购/订阅' : 'IAP/Sub')
+              : metric.maxUsd > 0
+                ? `$${metric.maxUsd.toFixed(1)}`
+                : '—'}
           </div>
         </div>
       </div>

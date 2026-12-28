@@ -130,6 +130,34 @@ export function TopBar({
               </button>
             );
           })}
+          <a
+            href="/rankings/"
+            className="hidden lg:inline-flex shrink-0 items-center rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap hover:opacity-85"
+            style={{ color: 'var(--fg-muted)' }}
+          >
+            Top 500
+          </a>
+          <a
+            href="/ppp/"
+            className="hidden lg:inline-flex shrink-0 items-center rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap hover:opacity-85"
+            style={{ color: 'var(--cool)' }}
+          >
+            {locale === 'zh' ? 'PPP定价' : 'PPP'}
+          </a>
+          <a
+            href="/daily/"
+            className="hidden xl:inline-flex shrink-0 items-center rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap hover:opacity-85"
+            style={{ color: 'var(--fg-muted)' }}
+          >
+            {locale === 'zh' ? '日报' : 'Daily'}
+          </a>
+          <a
+            href="/analytics/"
+            className="hidden xl:inline-flex shrink-0 items-center rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap hover:opacity-85"
+            style={{ color: 'var(--fg-muted)' }}
+          >
+            {locale === 'zh' ? '分析' : 'Analytics'}
+          </a>
         </nav>
 
         {/* Zone 3: Global Utilities (Search ⌘K, Language, Theme) */}

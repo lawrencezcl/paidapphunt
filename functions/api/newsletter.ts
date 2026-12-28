@@ -27,7 +27,7 @@ interface Env {
 
 const SITE_URL = 'https://paidapphunt.com';
 const FROM_EMAIL = 'PaidAppHunt <newsletter@paidapphunt.com>';
-const CONTACT_EMAIL = 'submit@paidapphunt.icu';
+const CONTACT_EMAIL = 'submit@paidapphunt.com';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const MAX_EMAIL_LEN = 254;

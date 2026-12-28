@@ -258,6 +258,9 @@ export function SearchView({
     const buckets = new Map<TagMeta['group'], TagMeta[]>();
     for (const g of GROUP_ORDER) buckets.set(g, []);
     for (const tag of tags) {
+      if (tag.id === 'quality-pending') continue;
+      const chipCount = tag.group === 'topic' ? (tag.articleCount ?? 0) : tag.count;
+      if (chipCount <= 0) continue;
       const list = buckets.get(tag.group) ?? buckets.get('feature')!;
       list.push(tag);
     }

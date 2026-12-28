@@ -131,6 +131,7 @@ export default function App() {
   const [teardownsLoading, setTeardownsLoading] = useState<boolean>(true);
   const [activeTeardownSlug, setActiveTeardownSlug] = useState<string | null>(initialRoute.teardownSlug);
   const [tagsPayload, setTagsPayload] = useState<TagsPayload | null>(null);
+  const [trueNewIds, setTrueNewIds] = useState<ReadonlySet<string> | null>(null);
 
   // Full-site search route state
   const [searchQuery, setSearchQuery] = useState<string>(initialRoute.searchQuery);
@@ -239,12 +240,26 @@ export default function App() {
     }
   }, []);
 
+  const loadDiffSummary = useCallback(async () => {
+    try {
+      const res = await fetch('/data/diff-summary.json');
+      if (!res.ok) return;
+      const json = (await res.json()) as { trueNewIds?: string[] };
+      if (Array.isArray(json?.trueNewIds)) {
+        setTrueNewIds(new Set(json.trueNewIds.map(String)));
+      }
+    } catch {
+      // Optional static enhancement
+    }
+  }, []);
+
   useEffect(() => {
     loadSnapshot();
     loadSyncHistory();
     loadTeardownsIndex();
     loadTags();
-  }, [loadSnapshot, loadSyncHistory, loadTeardownsIndex, loadTags]);
+    loadDiffSummary();
+  }, [loadSnapshot, loadSyncHistory, loadTeardownsIndex, loadTags, loadDiffSummary]);
 
   const handleCheckLatestSnapshot = useCallback(async (): Promise<'updated' | 'same' | 'error'> => {
     try {
@@ -452,14 +467,52 @@ export default function App() {
 
   if (!snapshot || !metricsMap || !activeMetric) {
     return (
-      <div className="app-backdrop flex min-h-screen flex-col items-center justify-center gap-3 p-6">
+      <div className="app-backdrop min-h-screen flex flex-col">
         <div
-          className="h-8 w-8 animate-spin rounded-full border-2 border-t-transparent"
-          style={{ borderColor: 'var(--border-strong)', borderTopColor: 'var(--accent)' }}
-        />
-        <p className="text-xs font-medium" style={{ color: 'var(--fg-muted)' }}>
-          {t.loadingTitle}
-        </p>
+          className="h-14 border-b px-5 flex items-center justify-between"
+          style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+        >
+          <span className="text-sm font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
+            PaidAppHunt
+          </span>
+          <span className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+            {t.loadingTitle}
+          </span>
+        </div>
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-8 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-3 space-y-3">
+            <h1 className="text-2xl font-bold tracking-tight leading-snug" style={{ color: 'var(--fg)' }}>
+              {t.heroTitle}
+            </h1>
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+              {t.heroSubtitle}
+            </p>
+            <div className="h-4 w-48 rounded animate-pulse" style={{ background: 'var(--surface-muted)' }} />
+            <div className="h-8 w-full rounded-xl animate-pulse" style={{ background: 'var(--surface-muted)' }} />
+          </div>
+          <div className="lg:col-span-5 flex items-center justify-center py-10">
+            <div
+              className="h-72 w-72 sm:h-96 sm:w-96 rounded-full border animate-pulse"
+              style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+            />
+          </div>
+          <div
+            className="lg:col-span-4 rounded-2xl border p-5 space-y-3"
+            style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+          >
+            <div className="h-6 w-2/3 rounded animate-pulse" style={{ background: 'var(--surface-muted)' }} />
+            <div className="grid grid-cols-3 gap-2">
+              <div className="h-14 rounded-xl animate-pulse" style={{ background: 'var(--surface-muted)' }} />
+              <div className="h-14 rounded-xl animate-pulse" style={{ background: 'var(--surface-muted)' }} />
+              <div className="h-14 rounded-xl animate-pulse" style={{ background: 'var(--surface-muted)' }} />
+            </div>
+            <div className="grid grid-cols-5 gap-2">
+              {Array.from({ length: 10 }).map((_, i) => (
+                <div key={i} className="h-20 rounded-xl animate-pulse" style={{ background: 'var(--surface-muted)' }} />
+              ))}
+            </div>
+          </div>
+        </main>
       </div>
     );
   }
@@ -755,6 +808,7 @@ export default function App() {
             snapshot={snapshot}
             tagsPayload={tagsPayload}
             teardownCount={teardownsIndex.length}
+            trueNewIds={trueNewIds}
             locale={locale}
             savedSet={savedSet}
             onToggleSave={handleToggleSave}
@@ -839,8 +893,23 @@ export default function App() {
             <a href="/teardown/" className="hover:underline" style={{ color: 'var(--fg)' }}>
               {locale === 'zh' ? '深度拆解' : 'Teardowns'}
             </a>
-            <a href="/market/us/" className="hover:underline">
-              {locale === 'zh' ? '美国付费榜' : 'US Market'}
+            <a href="/rankings/" className="hover:underline">
+              {locale === 'zh' ? 'Top 500 榜单' : 'Top 500 Rankings'}
+            </a>
+            <a href="/rankings/us/" className="hover:underline">
+              {locale === 'zh' ? '美国付费榜' : 'US Top 500'}
+            </a>
+            <a href="/daily/" className="hover:underline">
+              {locale === 'zh' ? '每日榜单日报' : 'Daily Reports'}
+            </a>
+            <a href="/ppp/" className="hover:underline" style={{ color: 'var(--cool)' }}>
+              {locale === 'zh' ? 'PPP 定价生成器' : 'PPP Calculator'}
+            </a>
+            <a href="/vs/" className="hover:underline">
+              {locale === 'zh' ? '对比与替代品' : 'VS & Alternatives'}
+            </a>
+            <a href="/paywall/" className="hover:underline">
+              {locale === 'zh' ? 'Paywall 索引' : 'Paywall Index'}
             </a>
             <a href="/category/" className="hover:underline">
               {locale === 'zh' ? '分类榜单' : 'Categories'}
@@ -850,6 +919,9 @@ export default function App() {
             </a>
             <a href="/analytics/" className="hover:underline">
               {locale === 'zh' ? '阅读与搜索分析' : 'Analytics'}
+            </a>
+            <a href="/rss/price-drops.xml" className="hover:underline">
+              RSS
             </a>
             <a href="/submit" className="hover:underline">
               {locale === 'zh' ? '提交收录' : 'Submit'}

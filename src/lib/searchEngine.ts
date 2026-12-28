@@ -320,6 +320,21 @@ function scoreField(value: string, q: string, exact: number, prefix: number, sub
   return 0;
 }
 
+function tokenMatchesHaystack(hay: string, tok: string): boolean {
+  if (!tok) return false;
+  if (/^[a-z0-9]+$/.test(tok)) {
+    const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`, 'i');
+    return re.test(hay);
+  }
+  return hay.includes(tok);
+}
+
+function allTokensMatch(hay: string, tokens: string[]): boolean {
+  if (tokens.length === 0) return false;
+  return tokens.every((tok) => tokenMatchesHaystack(hay, tok));
+}
+
 export function searchCatalog(
   snapshot: GlobalSnapshot,
   data: Partial<SearchData> | null | undefined,
@@ -357,11 +372,12 @@ export function searchCatalog(
     );
     if (score === 0) {
       const hay = `${idL} ${zhL} ${enL}`;
-      for (const tok of bag.primary) {
-        if (hay.includes(tok)) score += 140;
-      }
-      for (const bg of bag.bigrams) {
-        if (hay.includes(bg)) score += 80;
+      if (bag.primary.length > 0 && allTokensMatch(hay, bag.primary)) {
+        score = 140 * bag.primary.length;
+      } else if (bag.primary.length === 1 && bag.bigrams.length > 0) {
+        for (const bg of bag.bigrams) {
+          if (hay.includes(bg)) score += 80;
+        }
       }
     }
     if (score > 0) {
@@ -392,8 +408,11 @@ export function searchCatalog(
     );
     if (score === 0) {
       const hay = `${codeL} ${zhL} ${enL} ${m.region.toLowerCase()}`;
-      for (const tok of bag.primary) if (hay.includes(tok)) score += 150;
-      for (const bg of bag.bigrams) if (hay.includes(bg)) score += 70;
+      if (bag.primary.length > 0 && allTokensMatch(hay, bag.primary)) {
+        score = 150 * bag.primary.length;
+      } else if (bag.primary.length === 1 && bag.bigrams.length > 0) {
+        for (const bg of bag.bigrams) if (hay.includes(bg)) score += 70;
+      }
     }
     if (score > 0) countries.push({ ...m, score });
   }
@@ -427,9 +446,12 @@ export function searchCatalog(
     }
     if (score === 0) {
       const hay = `${titleL} ${appL} ${devL} ${sumL} ${genreL}`;
-      for (const tok of bag.primary) if (hay.includes(tok)) score += 50;
-      for (const bg of bag.bigrams) if (hay.includes(bg)) score += 25;
-      score = Math.min(score, 150);
+      if (bag.primary.length > 0 && allTokensMatch(hay, bag.primary)) {
+        score = Math.min(50 * bag.primary.length, 150);
+      } else if (bag.primary.length === 1 && bag.bigrams.length > 0) {
+        for (const bg of bag.bigrams) if (hay.includes(bg)) score += 25;
+        score = Math.min(score, 150);
+      }
     }
     if (score === 0) {
       score = Math.max(subsequenceScore(q, titleL), subsequenceScore(q, appL));
@@ -509,8 +531,11 @@ export function searchCatalog(
           .toLowerCase();
         const hay = `${titleL} ${devL} ${genreZh} ${genreEn} ${tagText}`;
         let tokScore = 0;
-        for (const tok of bag.primary) if (hay.includes(tok)) tokScore += 45;
-        for (const bg of bag.bigrams) if (hay.includes(bg)) tokScore += 22;
+        if (bag.primary.length > 0 && allTokensMatch(hay, bag.primary)) {
+          tokScore = 45 * bag.primary.length;
+        } else if (bag.primary.length === 1 && bag.bigrams.length > 0) {
+          for (const bg of bag.bigrams) if (hay.includes(bg)) tokScore += 22;
+        }
         score = Math.min(tokScore, 115);
       }
 

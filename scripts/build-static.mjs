@@ -307,7 +307,17 @@ function pageHead({ title, description, canonicalPath, jsonLd, ogImage, robots =
     <meta name="twitter:description" content="${escapeHtml(description)}" />
     <meta name="twitter:image" content="${escapeHtml(ogImg)}" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="alternate" type="application/rss+xml" title="PaidAppHunt Price Drops RSS" href="/rss/price-drops.xml" />
+    <link rel="alternate" type="application/rss+xml" title="PaidAppHunt Chart Movers RSS" href="/rss/movers.xml" />
     ${jsonLd ? `<script type="application/ld+json">${serializeJsonLd(jsonLd)}</script>` : ''}
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-5ZTYX8KBWH"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-5ZTYX8KBWH');
+    </script>
     <style>${PAGE_CSS}</style>
     <style>${EXTRA_CSS}</style>
   </head>
@@ -317,12 +327,13 @@ function pageHead({ title, description, canonicalPath, jsonLd, ogImage, robots =
         <a class="brand" href="/">Paid<span>App</span>Hunt</a>
         <nav>
           <a href="/">Globe</a>
-          <a href="/market/us/">Markets</a>
+          <a href="/rankings/">Top 500</a>
+          <a href="/ppp/">PPP</a>
           <a href="/category/">Categories</a>
           <a href="/tag/">Tags</a>
-          <a href="/rankings/">Top 500</a>
           <a href="/daily/">Daily</a>
           <a href="/teardown/">Teardowns</a>
+          <a href="/paywall/">Paywalls</a>
           <a href="/analytics/">Analytics</a>
           <a href="/about/">About</a>
           <a href="/submit">Submit</a>
@@ -332,7 +343,7 @@ function pageHead({ title, description, canonicalPath, jsonLd, ogImage, robots =
 
 function pageFooter(dataDate, marketLinks) {
   const marketList = marketLinks
-    .map(({ code, en }) => `<a href="/market/${code}/">${escapeHtml(en)}</a>`)
+    .map(({ code, en }) => `<a href="/rankings/${code}/">${escapeHtml(en)}</a>`)
     .join('\n      ');
   return `<footer class="markets">
       <div class="label">All 40 country hubs</div>
@@ -342,9 +353,13 @@ function pageFooter(dataDate, marketLinks) {
         <a href="/teardown/">深度拆解</a>
         <a href="/rankings/">各国 Top 500 榜单</a>
         <a href="/daily/">每日榜单报告</a>
+        <a href="/ppp/">PPP 定价生成器</a>
+        <a href="/vs/">VS 对比与替代品</a>
+        <a href="/paywall/">Paywall 索引</a>
         <a href="/category/">分类榜单</a>
         <a href="/tag/">场景标签</a>
         <a href="/analytics/">阅读与搜索分析</a>
+        <a href="/rss/price-drops.xml">RSS 降价</a>
         <a href="/submit">提交收录</a>
         <a href="/about/">关于 / 隐私 / 免责</a>
       </div>
@@ -1603,13 +1618,13 @@ for (const doc of teardownDocs) {
             fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, source: 'teardown_${escapeHtml(doc.slug)}', website: hp }) })
               .then(function(r){
                 if (r.status === 429) { msg.textContent = '提交过于频繁，请稍后再试。'; return; }
-                if (!r.ok) { msg.textContent = '提交暂时失败，请稍后重试或发邮件至 submit@paidapphunt.icu。'; return; }
+                if (!r.ok) { msg.textContent = '提交暂时失败，请稍后重试或发邮件至 submit@paidapphunt.com。'; return; }
                 return r.json().catch(function(){ return {}; }).then(function(d){
                   msg.textContent = d && d.alreadySubscribed ? '你已在订阅名单中，周一见！' : '订阅成功，周一见！';
                   form.querySelector('input[name="email"]').value = '';
                 });
               })
-              .catch(function(){ msg.textContent = '提交暂时失败，请稍后重试或发邮件至 submit@paidapphunt.icu。'; });
+              .catch(function(){ msg.textContent = '提交暂时失败，请稍后重试或发邮件至 submit@paidapphunt.com。'; });
           });
         }
       })();
@@ -2009,7 +2024,8 @@ if (!tagsData) {
       ],
     };
 
-    const html = `${pageHead({ title, description, canonicalPath, jsonLd, ogImage })}
+    const isGenreAlias = tag.slug.startsWith('genre-');
+    const html = `${pageHead({ title, description, canonicalPath, jsonLd, ogImage, robots: isGenreAlias ? 'noindex,follow' : 'index,follow' })}
       <h1>Paid ${escapeHtml(tag.label)} iOS Apps</h1>
       <p class="subtitle">Top ${rankedApps.length} of ${tag.appIds.length} tracked paid iOS apps tagged <code>${escapeHtml(tag.slug)}</code>, ranked by 40-country App Store Top Paid footprint.</p>
       <p class="meta-line">Data updated ${escapeHtml(dataDate)} · <a href="/tag/">All curated tags</a> · <a href="/search">Search all apps</a></p>
@@ -2029,7 +2045,9 @@ ${pageFooter(dataDate, marketLinks)}`;
     const dir = path.join(DIST_DIR, 'tag', tag.slug);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'index.html'), html, 'utf8');
-    tagHubUrls.push({ path: canonicalPath, priority: '0.6', changefreq: 'weekly', lastmod: dataDate });
+    if (!isGenreAlias) {
+      tagHubUrls.push({ path: canonicalPath, priority: '0.6', changefreq: 'weekly', lastmod: dataDate });
+    }
     tagPagesWritten += 1;
   }
 
@@ -2148,7 +2166,7 @@ console.log(
 {
   const canonicalPath = '/about/';
   const title = '关于 PaidAppHunt · 数据来源、隐私说明与免责声明';
-  const description = 'PaidAppHunt 站点定位、Apple App Store 公开数据来源说明、本地存储隐私政策、退款规则与联系邮箱 submit@paidapphunt.icu。';
+  const description = 'PaidAppHunt 站点定位、Apple App Store 公开数据来源说明、本地存储隐私政策、退款规则与联系邮箱 submit@paidapphunt.com。';
   const jsonLd = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -2173,7 +2191,7 @@ console.log(
   const aboutHtml = `${pageHead({ title, description, canonicalPath, jsonLd, lang: 'zh-CN' })}
       <h1>关于 PaidAppHunt</h1>
       <p class="subtitle">面向独立开发者与产品研究者的全球付费 App 榜单观察与逆向拆解站（中英双语数据 + 中文万字拆解）。</p>
-      <p class="meta-line">最近更新：${escapeHtml(dataDate)} · 联系邮箱：<a href="mailto:submit@paidapphunt.icu">submit@paidapphunt.icu</a></p>
+      <p class="meta-line">最近更新：${escapeHtml(dataDate)} · 联系邮箱：<a href="mailto:submit@paidapphunt.com">submit@paidapphunt.com</a></p>
 
       <section class="about-card">
         <h2>1. 站点定位</h2>
@@ -2203,7 +2221,7 @@ console.log(
 
       <section class="about-card">
         <h2>4. 联系方式</h2>
-        <p>收录申请、挂徽章加速、定制万字拆解、数据勘误或隐私/删除请求，请发邮件至：<a href="mailto:submit@paidapphunt.icu"><strong>submit@paidapphunt.icu</strong></a>。</p>
+        <p>收录申请、挂徽章加速、定制万字拆解、数据勘误或隐私/删除请求，请发邮件至：<a href="mailto:submit@paidapphunt.com"><strong>submit@paidapphunt.com</strong></a>。</p>
       </section>
 
       <div class="cta-row">
@@ -2389,7 +2407,7 @@ ${pageFooter(dataDate, marketLinks)}`;
           var zBody = document.getElementById('an-zero');
           var zeros = (s.zeroQueries || []).slice(0, 15);
           if (zBody) {
-            if (zeros.length) emptyRow(zBody, 3, '暂无零结果搜索词');
+            if (!zeros.length) emptyRow(zBody, 3, '暂无零结果搜索词');
             else {
               clear(zBody);
               for (var n = 0; n < zeros.length; n++) {
@@ -2664,7 +2682,21 @@ if (rankingsManifest) {
       description,
       url: `${SITE_URL}${canonicalPath}`,
       isPartOf: { '@type': 'WebSite', name: 'PaidAppHunt', url: `${SITE_URL}/` },
-      about: { '@type': 'Dataset', name: `PaidAppHunt App Store paid rankings ${dataDate}`, description: `${rankingsManifest.totalRows} ranked rows across 40 storefronts`, variableMeasured: ['rank', 'price', 'rating', 'rank delta'] },
+      about: {
+        '@type': 'Dataset',
+        name: `PaidAppHunt App Store paid rankings ${dataDate}`,
+        description: `${rankingsManifest.totalRows} ranked rows across 40 storefronts`,
+        url: `${SITE_URL}${canonicalPath}`,
+        license: 'https://creativecommons.org/licenses/by/4.0/',
+        temporalCoverage: dataDate,
+        spatialCoverage: '40 Apple App Store storefronts',
+        isAccessibleForFree: true,
+        creator: { '@type': 'Organization', name: 'PaidAppHunt', url: SITE_URL },
+        distribution: [
+          { '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${SITE_URL}/data/rankings/index.json` },
+        ],
+        variableMeasured: ['rank', 'price', 'rating', 'rank delta'],
+      },
     };
     const cards = rankingsManifest.marketList
       .map((mk) => {
@@ -2769,8 +2801,14 @@ ${pageFooter(dataDate, marketLinks)}`;
             name: `PaidAppHunt ${data.en} paid Top 500 (${dataDate})`,
             description: `Ranked rows with local price, approximate USD, rating, day-over-day rank delta; ranks 1–${official} exact, ${estCount} estimated tail rows flagged.`,
             url: `${SITE_URL}${canonicalPath}`,
+            license: 'https://creativecommons.org/licenses/by/4.0/',
+            temporalCoverage: dataDate,
+            spatialCoverage: data.en,
             isAccessibleForFree: true,
             creator: { '@type': 'Organization', name: 'PaidAppHunt', url: SITE_URL },
+            distribution: [
+              { '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${SITE_URL}/data/rankings/${cc}.json` },
+            ],
           },
         ],
       };
@@ -2845,8 +2883,14 @@ ${pageFooter(dataDate, marketLinks)}`;
             name: `PaidAppHunt ${data.en} ${g.name} paid chart (${dataDate})`,
             description: `${rows.length} ranked rows; ranks 1–${official} exact Apple RSS, ${estCount} estimated tail rows flagged; ${bounded ? 'bounded by tracked paid-app universe.' : 'full Top 500.'}`,
             url: `${SITE_URL}${canonicalPath}`,
+            license: 'https://creativecommons.org/licenses/by/4.0/',
+            temporalCoverage: dataDate,
+            spatialCoverage: data.en,
             isAccessibleForFree: true,
             creator: { '@type': 'Organization', name: 'PaidAppHunt', url: SITE_URL },
+            distribution: [
+              { '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${SITE_URL}/data/rankings/${cc}.json` },
+            ],
           },
         ],
       };
@@ -2942,9 +2986,15 @@ if (dailyReports.length > 0) {
         name: 'PaidAppHunt 40-country Apple App Store Top Paid 500 daily rankings',
         description:
           'Daily Top 500 paid-app rankings for 40 Apple App Store storefronts plus 14 category charts, combining exact official RSS heads with calibrated estimated tails.',
+        url: `${SITE_URL}${canonicalPath}`,
+        license: 'https://creativecommons.org/licenses/by/4.0/',
         temporalCoverage: doc.dataDate,
         spatialCoverage: '40 Apple App Store storefronts',
+        isAccessibleForFree: true,
         creator: { '@type': 'Organization', name: 'PaidAppHunt', url: `${SITE_URL}/` },
+        distribution: [
+          { '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${SITE_URL}/data/rankings/index.json` },
+        ],
       },
     };
     const jsonLd = {
@@ -2973,6 +3023,8 @@ if (dailyReports.length > 0) {
           '@type': 'Dataset',
           name: `PaidAppHunt Top 500 paid rankings snapshot ${doc.dataDate}`,
           description: `40 storefronts × (Top Paid 500 + 14 category Top 500) daily rankings snapshot dated ${doc.dataDate}.`,
+          url: `${SITE_URL}${canonicalPath}`,
+          license: 'https://creativecommons.org/licenses/by/4.0/',
           temporalCoverage: doc.dataDate,
           spatialCoverage: '40 Apple App Store storefronts',
           isAccessibleForFree: true,
@@ -3095,6 +3147,8 @@ ${pageFooter(dataDate, marketLinks)}`;
           name: 'PaidAppHunt 40-country App Store Top 500 daily rankings',
           description:
             'Daily Top 500 paid-app rankings for 40 Apple App Store storefronts plus 14 category charts (exact official RSS heads + calibrated estimated tails).',
+          url: `${SITE_URL}${canonicalPath}`,
+          license: 'https://creativecommons.org/licenses/by/4.0/',
           temporalCoverage: latestDataDate,
           spatialCoverage: '40 Apple App Store storefronts',
           isAccessibleForFree: true,
@@ -3230,7 +3284,6 @@ const rawSitemapEntries = [
   { path: '/about/', priority: '0.5', changefreq: 'monthly', lastmod: dataDate },
   { path: '/analytics/', priority: '0.4', changefreq: 'daily', lastmod: dataDate },
   { path: '/submit', priority: '0.7', changefreq: 'monthly', lastmod: dataDate },
-  ...marketEntries.map(([code]) => ({ path: `/market/${code}/`, priority: '0.8', changefreq: 'daily', lastmod: dataDate })),
   ...topAppIds.map((id) => ({ path: `/app/${id}/`, priority: '0.6', changefreq: 'daily', lastmod: dataDate })),
   ...categoryHubUrls.map((entry) => ({ ...entry, lastmod: dataDate })),
   ...rankingsUrls,

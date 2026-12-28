@@ -104,11 +104,23 @@ function buildPaidStats(snapshot: GlobalSnapshot): OpportunityItem[] {
   return out;
 }
 
-export function computeOpportunityRadar(snapshot: GlobalSnapshot, limit = 8): OpportunityRadarData {
+export function computeOpportunityRadar(
+  snapshot: GlobalSnapshot,
+  limit = 8,
+  trueNewIds?: ReadonlySet<string> | null,
+): OpportunityRadarData {
   const items = buildPaidStats(snapshot);
 
   const newEntries = items
-    .filter((it) => it.hasNewEntry)
+    .filter((it) => {
+      if (trueNewIds && trueNewIds.size > 0) {
+        return trueNewIds.has(it.app.id);
+      }
+      if (trueNewIds && trueNewIds.size === 0) {
+        return false;
+      }
+      return it.hasNewEntry && it.countryCount <= 2;
+    })
     .sort((a, b) => a.bestRank - b.bestRank || b.countryCount - a.countryCount || b.app.ratingCount - a.app.ratingCount)
     .slice(0, limit);
 

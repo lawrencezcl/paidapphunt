@@ -4,13 +4,13 @@
  * ship in a static SPA. Set them in Cloudflare Pages build environment.
  *
  * - VITE_SUBMIT_PRICE_USD : listing price shown to submitters (required alongside checkout URL; no silent fallback)
- * - VITE_CHECKOUT_URL     : payment link (Stripe / Lemon Squeezy / Paddle);
- *                           unset → mailto contact flow fallback
+ * - VITE_CHECKOUT_URL     : payment link (Stripe / Paddle / Creem);
+ *                           unset → API / contact flow fallback
  * - VITE_ENABLE_SUBMIT    : "false" hides every submit touchpoint
  * - VITE_SITE_URL         : canonical origin for badge links (default https://paidapphunt.com)
  */
 
-export const CONTACT_EMAIL = 'submit@paidapphunt.icu';
+export const CONTACT_EMAIL = 'submit@paidapphunt.com';
 
 function envFlag(name: string): string | undefined {
   const v = import.meta.env[name];
