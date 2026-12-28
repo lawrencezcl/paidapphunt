@@ -1,5 +1,89 @@
 [
   {
+    "date": "2026-12-28",
+    "fetchedAt": "2026-12-28T09:26:46.948Z",
+    "durationMs": 426033,
+    "countryCount": 40,
+    "feedsOk": 668,
+    "feedsTotal": 668,
+    "categoryFeeds": 560,
+    "totalRows": 75773,
+    "uniqueApps": 11358,
+    "newEntries": 10974,
+    "rankMovers": 51390,
+    "hasBaseline": true,
+    "avgPaidUsd": 6.01,
+    "paidAllAvgRows": 500,
+    "paidAllGte500": 40,
+    "paidAllGte200": 40,
+    "amtCountries": 0,
+    "enrichmentStats": {
+      "totalUnique": 11358,
+      "attempted": 11358,
+      "valid": 9577,
+      "trueZero": 1781,
+      "missing": 0,
+      "regionalRecovered": 2215,
+      "cacheReused": 0
+    },
+    "topRisers": [
+      {
+        "id": "1536762482",
+        "name": "Spirit Talker ®",
+        "countryCode": "IE",
+        "chartKey": "paid:all",
+        "rank": 37,
+        "delta": 438,
+        "priceLabel": "€5.99"
+      },
+      {
+        "id": "1126527207",
+        "name": "CalliPro محترف الخط",
+        "countryCode": "AE",
+        "chartKey": "paid:all",
+        "rank": 25,
+        "delta": 436,
+        "priceLabel": "AED 12.99"
+      },
+      {
+        "id": "6499231192",
+        "name": "iMSX2",
+        "countryCode": "SA",
+        "chartKey": "paid:all",
+        "rank": 43,
+        "delta": 436,
+        "priceLabel": "SAR 9.99"
+      },
+      {
+        "id": "591626572",
+        "name": "Endless Alphabet",
+        "countryCode": "MY",
+        "chartKey": "paid:all",
+        "rank": 42,
+        "delta": 435,
+        "priceLabel": "RM39.90"
+      },
+      {
+        "id": "6803329435",
+        "name": "Chromagraph Camera",
+        "countryCode": "NZ",
+        "chartKey": "paid:all",
+        "rank": 31,
+        "delta": 425,
+        "priceLabel": "$22.99"
+      },
+      {
+        "id": "371338715",
+        "name": "Math Bingo",
+        "countryCode": "NZ",
+        "chartKey": "paid:all",
+        "rank": 50,
+        "delta": 407,
+        "priceLabel": "$4.99"
+      }
+    ]
+  },
+  {
     "date": "2026-12-27",
     "fetchedAt": "2026-12-27T08:19:42.895Z",
     "durationMs": 430083,
