@@ -1,5 +1,89 @@
 [
   {
+    "date": "2026-12-29",
+    "fetchedAt": "2026-12-29T09:11:22.922Z",
+    "durationMs": 422419,
+    "countryCount": 40,
+    "feedsOk": 668,
+    "feedsTotal": 668,
+    "categoryFeeds": 560,
+    "totalRows": 75616,
+    "uniqueApps": 11429,
+    "newEntries": 11181,
+    "rankMovers": 52452,
+    "hasBaseline": true,
+    "avgPaidUsd": 6.08,
+    "paidAllAvgRows": 500,
+    "paidAllGte500": 40,
+    "paidAllGte200": 40,
+    "amtCountries": 0,
+    "enrichmentStats": {
+      "totalUnique": 11429,
+      "attempted": 11429,
+      "valid": 9614,
+      "trueZero": 1815,
+      "missing": 0,
+      "regionalRecovered": 2207,
+      "cacheReused": 0
+    },
+    "topRisers": [
+      {
+        "id": "6826478625",
+        "name": "Pocket Mac Lab",
+        "countryCode": "CH",
+        "chartKey": "paid:all",
+        "rank": 50,
+        "delta": 440,
+        "priceLabel": "CHF 5.00"
+      },
+      {
+        "id": "6804996340",
+        "name": "GR Recipe Studio",
+        "countryCode": "HK",
+        "chartKey": "paid:all",
+        "rank": 29,
+        "delta": 430,
+        "priceLabel": "HK$ 38.00"
+      },
+      {
+        "id": "364876095",
+        "name": "Jump Desktop (RDP, VNC, Fluid)",
+        "countryCode": "NZ",
+        "chartKey": "paid:all",
+        "rank": 55,
+        "delta": 428,
+        "priceLabel": "$29.99"
+      },
+      {
+        "id": "395149950",
+        "name": "BookBuddy Pro: Book Tracker",
+        "countryCode": "NO",
+        "chartKey": "paid:all",
+        "rank": 54,
+        "delta": 424,
+        "priceLabel": "129,00 kr"
+      },
+      {
+        "id": "892347083",
+        "name": "FORScan Lite",
+        "countryCode": "ES",
+        "chartKey": "paid:all",
+        "rank": 55,
+        "delta": 413,
+        "priceLabel": "7,99 €"
+      },
+      {
+        "id": "1043729482",
+        "name": "Magic Fireplace",
+        "countryCode": "IL",
+        "chartKey": "paid:all",
+        "rank": 79,
+        "delta": 408,
+        "priceLabel": "₪2.90"
+      }
+    ]
+  },
+  {
     "date": "2026-12-28",
     "fetchedAt": "2026-12-28T09:26:46.948Z",
     "durationMs": 426033,
