@@ -79,7 +79,7 @@ export function TopBar({
             <button
               type="button"
               onClick={onOpenSync}
-              className="hidden xl:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-mono-num whitespace-nowrap cursor-pointer transition-opacity hover:opacity-85"
+              className="hidden 2xl:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-mono-num whitespace-nowrap cursor-pointer transition-opacity hover:opacity-85"
               style={{
                 borderColor: 'color-mix(in srgb, var(--good) 35%, transparent)',
                 background: 'color-mix(in srgb, var(--good) 10%, transparent)',
@@ -132,28 +132,28 @@ export function TopBar({
           })}
           <a
             href="/rankings/"
-            className="hidden lg:inline-flex shrink-0 items-center rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap hover:opacity-85"
+            className="hidden lg:inline-flex shrink-0 items-center rounded-lg px-1.5 xl:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap hover:opacity-85"
             style={{ color: 'var(--fg-muted)' }}
           >
             Top 500
           </a>
           <a
             href="/ppp/"
-            className="hidden lg:inline-flex shrink-0 items-center rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap hover:opacity-85"
+            className="hidden lg:inline-flex shrink-0 items-center rounded-lg px-1.5 xl:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap hover:opacity-85"
             style={{ color: 'var(--cool)' }}
           >
-            {locale === 'zh' ? 'PPP定价' : 'PPP'}
+            PPP
           </a>
           <a
             href="/daily/"
-            className="hidden xl:inline-flex shrink-0 items-center rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap hover:opacity-85"
+            className="hidden xl:inline-flex shrink-0 items-center rounded-lg px-1.5 xl:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap hover:opacity-85"
             style={{ color: 'var(--fg-muted)' }}
           >
             {locale === 'zh' ? '日报' : 'Daily'}
           </a>
           <a
             href="/analytics/"
-            className="hidden xl:inline-flex shrink-0 items-center rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap hover:opacity-85"
+            className="hidden xl:inline-flex shrink-0 items-center rounded-lg px-1.5 xl:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap hover:opacity-85"
             style={{ color: 'var(--fg-muted)' }}
           >
             {locale === 'zh' ? '分析' : 'Analytics'}

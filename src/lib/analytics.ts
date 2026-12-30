@@ -158,7 +158,14 @@ export function computeMarketMetrics(
     let displayValue = '—';
     if (item.rows.length > 0) {
       if (lens === 'price') {
-        displayValue = item.avgUsd > 0 ? `$${item.avgUsd.toFixed(2)}` : '$0';
+        displayValue =
+          item.avgUsd > 0
+            ? `$${item.avgUsd.toFixed(2)}`
+            : item.chartKey.startsWith('grossing:')
+              ? 'IAP'
+              : item.chartKey.startsWith('free:')
+                ? 'Free'
+                : '—';
       } else if (lens === 'reach' || lens === 'arcs') {
         displayValue = `${item.rawScore.toFixed(1)} mkts`;
       } else {
