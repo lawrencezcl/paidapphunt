@@ -1,5 +1,89 @@
 [
   {
+    "date": "2026-12-30",
+    "fetchedAt": "2026-12-30T09:02:08.485Z",
+    "durationMs": 434901,
+    "countryCount": 40,
+    "feedsOk": 668,
+    "feedsTotal": 668,
+    "categoryFeeds": 560,
+    "totalRows": 75783,
+    "uniqueApps": 11409,
+    "newEntries": 11230,
+    "rankMovers": 52084,
+    "hasBaseline": true,
+    "avgPaidUsd": 6.16,
+    "paidAllAvgRows": 500,
+    "paidAllGte500": 40,
+    "paidAllGte200": 40,
+    "amtCountries": 0,
+    "enrichmentStats": {
+      "totalUnique": 11409,
+      "attempted": 11409,
+      "valid": 9558,
+      "trueZero": 1851,
+      "missing": 0,
+      "regionalRecovered": 2214,
+      "cacheReused": 0
+    },
+    "topRisers": [
+      {
+        "id": "557405467",
+        "name": "Network Analyzer Pro: IP Tools",
+        "countryCode": "PT",
+        "chartKey": "paid:all",
+        "rank": 40,
+        "delta": 448,
+        "priceLabel": "3,99 €"
+      },
+      {
+        "id": "1671475521",
+        "name": "DNA Transform!",
+        "countryCode": "NZ",
+        "chartKey": "paid:all",
+        "rank": 48,
+        "delta": 442,
+        "priceLabel": "$4.99"
+      },
+      {
+        "id": "1062022008",
+        "name": "LumaFusion",
+        "countryCode": "NO",
+        "chartKey": "paid:all",
+        "rank": 30,
+        "delta": 440,
+        "priceLabel": "199,00 kr"
+      },
+      {
+        "id": "298206806",
+        "name": "iReal Pro",
+        "countryCode": "NO",
+        "chartKey": "paid:all",
+        "rank": 54,
+        "delta": 440,
+        "priceLabel": "299,00 kr"
+      },
+      {
+        "id": "6793744610",
+        "name": "2AM CAM",
+        "countryCode": "IE",
+        "chartKey": "paid:all",
+        "rank": 21,
+        "delta": 437,
+        "priceLabel": "€0.99"
+      },
+      {
+        "id": "1313164055",
+        "name": "EE35 Film Camera",
+        "countryCode": "MY",
+        "chartKey": "paid:all",
+        "rank": 42,
+        "delta": 437,
+        "priceLabel": "RM9.90"
+      }
+    ]
+  },
+  {
     "date": "2026-12-29",
     "fetchedAt": "2026-12-29T09:11:22.922Z",
     "durationMs": 422419,
