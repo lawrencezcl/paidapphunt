@@ -336,6 +336,7 @@ function pageHead({ title, description, canonicalPath, jsonLd, ogImage, robots =
           <a href="/paywall/">Paywalls</a>
           <a href="/analytics/">Analytics</a>
           <a href="/about/">About</a>
+          <a href="https://solocasebook.com/" target="_blank" rel="noopener">SoloCasebook</a>
           <a href="/submit">Submit</a>
         </nav>
       </header>`;
@@ -362,6 +363,7 @@ function pageFooter(dataDate, marketLinks) {
         <a href="/rss/price-drops.xml">RSS 降价</a>
         <a href="/submit">提交收录</a>
         <a href="/about/">关于 / 隐私 / 免责</a>
+        <a href="https://solocasebook.com/" target="_blank" rel="noopener">SoloCasebook 出海案例库</a>
       </div>
     </footer>
     <p class="footnote">

@@ -929,6 +929,9 @@ export default function App() {
             <a href="/about/" className="hover:underline">
               {locale === 'zh' ? '关于 / 隐私 / 免责' : 'About / Privacy / Disclaimer'}
             </a>
+            <a href="https://solocasebook.com/" target="_blank" rel="noopener" className="hover:underline">
+              {locale === 'zh' ? 'SoloCasebook 出海案例库' : 'SoloCasebook'}
+            </a>
           </nav>
         </div>
       </footer>

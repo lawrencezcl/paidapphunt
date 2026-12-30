@@ -548,6 +548,7 @@ function renderFooter(dataDate) {
           <a href="/api/v1/apps.json">Open API</a>
           <a href="/llms-full.txt">llms-full.txt</a>
           <a href="/about/">关于 / 免责</a>
+          <a href="https://solocasebook.com/" target="_blank" rel="noopener">SoloCasebook 出海案例库</a>
           <a href="/submit">提交 App</a>
         </div>
         <p class="disclaimer-strong">${MANDATORY_DISCLAIMER}</p>
