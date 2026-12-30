@@ -459,6 +459,7 @@ const topAppIds = [...paidOccurrences.entries()]
   .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   .slice(0, TOP_APPS_LIMIT)
   .map(([id]) => id);
+const topAppSet = new Set(topAppIds.map((id) => String(id)));
 
 // ---------------------------------------------------------------------------
 // Preload teardown metadata (content/teardowns/*.md) so /app/ and /market/
@@ -949,6 +950,8 @@ for (const genre of CATEGORY_GENRES_SSG) {
       const name = app ? app.name : `App ${rec.id}`;
       const developer = app ? app.developer : '';
       const icon = app && app.icon ? `<img src="${escapeHtml(app.icon)}" alt="" loading="lazy" />` : '';
+      const appHref = topAppSet.has(rec.id) ? `/app/${rec.id}/` : app?.storeUrl || appStoreLink(rec.id);
+      const relAttr = topAppSet.has(rec.id) ? '' : ' target="_blank" rel="noopener nofollow"';
       const td = teardownByAppId.get(rec.id);
       const tdBadge = td ? `<a class="td-badge" href="/teardown/${td.slug}/">拆解 ↗</a>` : '';
       const sfCode = extractStorefrontCode(app?.storeUrl);
@@ -963,7 +966,7 @@ for (const genre of CATEGORY_GENRES_SSG) {
           : '—';
       return `        <tr>
           <td class="rank">${i + 1}</td>
-          <td><div class="app-cell">${icon}<div><div class="app-name-row"><a href="/app/${rec.id}/">${escapeHtml(name)}</a>${tdBadge}</div><div class="dev">${escapeHtml(developer)}</div></div></div></td>
+          <td><div class="app-cell">${icon}<div><div class="app-name-row"><a href="${escapeHtml(appHref)}"${relAttr}>${escapeHtml(name)}</a>${tdBadge}</div><div class="dev">${escapeHtml(developer)}</div></div></div></td>
           <td>${rec.countryCount} / 40</td>
           <td class="price">${usdRange}</td>
           <td class="rating">${rating}</td>
@@ -975,7 +978,7 @@ for (const genre of CATEGORY_GENRES_SSG) {
     '@type': 'ListItem',
     position: i + 1,
     name: apps[rec.id] ? apps[rec.id].name : `App ${rec.id}`,
-    url: `${SITE_URL}/app/${rec.id}/`,
+    url: topAppSet.has(rec.id) ? `${SITE_URL}/app/${rec.id}/` : apps[rec.id]?.storeUrl || appStoreLink(rec.id),
   }));
 
   const jsonLd = {
@@ -1544,10 +1547,11 @@ for (const doc of teardownDocs) {
       </ul>`
     : '';
 
+  const hasStaticAppPage = Boolean(doc.appId && topAppSet.has(doc.appId));
   const iconImg = doc.icon ? `<img src="${escapeHtml(doc.icon)}" alt="${escapeHtml(doc.appName)} icon" />` : '';
   const globeCta = doc.appId
     ? `      <div class="cta-row">
-        <a class="cta" href="/app/${doc.appId}/">查看榜单/元数据 →</a>
+        ${hasStaticAppPage ? `<a class="cta" href="/app/${doc.appId}/">查看榜单/元数据 →</a>` : '<a class="cta" href="/paywall/">浏览 Paywall 索引 →</a>'}
         <a class="cta secondary" href="${escapeHtml(appStoreLink(doc.appId))}" target="_blank" rel="noopener noreferrer">Open in App Store ↗</a>
       </div>`
     : '';
@@ -1557,7 +1561,7 @@ for (const doc of teardownDocs) {
           <span class="qr-badge">3 分钟速读卡</span>
           <div class="qr-actions">
             ${doc.appId ? `<a class="primary" href="${escapeHtml(appStoreLink(doc.appId))}" target="_blank" rel="noopener noreferrer">Open in App Store ↗</a>` : ''}
-            ${doc.appId ? `<a href="/app/${doc.appId}/">查看榜单/元数据 →</a>` : ''}
+            ${hasStaticAppPage ? `<a href="/app/${doc.appId}/">查看榜单/元数据 →</a>` : ''}
           </div>
         </div>
         <div class="qr-grid">
@@ -1697,7 +1701,7 @@ for (const doc of teardownDocs) {
         </div>
         <ul class="chips">
           <li><a href="/teardown/">付费 App 深度拆解</a></li>
-          ${doc.appId ? `<li><a href="/app/${doc.appId}/">${escapeHtml(doc.appName)} 数据档案</a></li>` : ''}
+          ${hasStaticAppPage ? `<li><a href="/app/${doc.appId}/">${escapeHtml(doc.appName)} 数据档案</a></li>` : ''}
           ${doc.appId ? `<li><a href="${escapeHtml(appStoreLink(doc.appId))}" target="_blank" rel="noopener noreferrer">Open in App Store ↗</a></li>` : ''}
         </ul>
 ${tagBarHtml}
@@ -1809,7 +1813,6 @@ ${pageFooter(dataDate, marketLinks)}`;
 const TAG_HUB_LIMIT = 60;
 const TAG_MIN_APPS = 15;
 const TAG_HUB_TOP_N = 50;
-const topAppSet = new Set(topAppIds);
 const tagHubUrls = [];
 let tagPagesWritten = 0;
 
@@ -2052,11 +2055,12 @@ ${pageFooter(dataDate, marketLinks)}`;
     tagPagesWritten += 1;
   }
 
-  if (eligibleTags.length > 0) {
+  const hubTags = eligibleTags.filter((t) => !t.slug.startsWith('genre-'));
+  if (hubTags.length > 0) {
     const canonicalPath = '/tag/';
-    const title = `Curated Paid iOS App Tags (${eligibleTags.length} Hubs) · PaidAppHunt`;
+    const title = `Curated Paid iOS App Tags (${hubTags.length} Hubs) · PaidAppHunt`;
     const description = clampText(
-      `Browse ${eligibleTags.length} curated, high-signal paid iOS app topic hubs built from 40-country App Store Top Paid chart snapshots. Updated ${dataDate}.`,
+      `Browse ${hubTags.length} curated, high-signal paid iOS app topic hubs built from 40-country App Store Top Paid chart snapshots. Updated ${dataDate}.`,
       158,
     );
     const jsonLd = {
@@ -2074,8 +2078,8 @@ ${pageFooter(dataDate, marketLinks)}`;
         {
           '@type': 'ItemList',
           name: 'Curated Paid iOS App Tag Hubs',
-          numberOfItems: eligibleTags.length,
-          itemListElement: eligibleTags.map((tag, idx) => ({
+          numberOfItems: hubTags.length,
+          itemListElement: hubTags.map((tag, idx) => ({
             '@type': 'ListItem',
             position: idx + 1,
             name: `${tag.label} (${tag.appIds.length} apps)`,
@@ -2091,7 +2095,7 @@ ${pageFooter(dataDate, marketLinks)}`;
         },
       ],
     };
-    const linksHtml = eligibleTags
+    const linksHtml = hubTags
       .map(
         (tag) =>
           `<li><a href="/tag/${tag.slug}/">${escapeHtml(tag.label)}</a> — ${tag.appIds.length} tracked paid apps</li>`,
@@ -2099,7 +2103,7 @@ ${pageFooter(dataDate, marketLinks)}`;
       .join('\n      ');
     const html = `${pageHead({ title, description, canonicalPath, jsonLd })}
       <h1>Curated Paid App Tags</h1>
-      <p class="subtitle">${eligibleTags.length} indexable topic hubs (minimum ${TAG_MIN_APPS} tracked paid apps per tag, capped at ${TAG_HUB_LIMIT}).</p>
+      <p class="subtitle">${hubTags.length} indexable topic hubs (minimum ${TAG_MIN_APPS} tracked paid apps per tag). For App Store genre rollups, see <a href="/category/">14 category hubs</a>.</p>
       <p class="meta-line">Data updated ${escapeHtml(dataDate)} · <a href="/search">Search all apps</a></p>
       <ul>
       ${linksHtml}
@@ -2790,12 +2794,15 @@ ${pageFooter(dataDate, marketLinks)}`;
             name: `${data.en} Top 500 Paid iPhone Apps`,
             numberOfItems: rows.length,
             itemListOrder: 'https://schema.org/ItemListOrderAscending',
-            itemListElement: rows.slice(0, 20).map((r) => ({
-              '@type': 'ListItem',
-              position: Number(r[0]),
-              name: rkAppMeta(String(r[1])).name,
-              url: `${SITE_URL}/app/${String(r[1])}/`,
-            })),
+            itemListElement: rows.slice(0, 20).map((r) => {
+              const rid = String(r[1]);
+              return {
+                '@type': 'ListItem',
+                position: Number(r[0]),
+                name: rkAppMeta(rid).name,
+                url: RK_APP_PAGE_IDS.has(rid) ? `${SITE_URL}/app/${rid}/` : apps[rid]?.storeUrl || appStoreLink(rid),
+              };
+            }),
           },
           {
             '@type': 'Dataset',
@@ -2821,7 +2828,7 @@ ${pageFooter(dataDate, marketLinks)}`;
     <p><b>Top 10:</b> ${escapeHtml(top10)}.</p>
     <div class="rk-chips"><a class="rk-chip active" href="/rankings/${cc}/">Overall Top 500</a>${genreChips}</div>
     <div class="rk-box"><h2>今日速览 / ${escapeHtml(data.en)} snapshot</h2>
-      <p><b>#1:</b> <a href="/app/${String(rows[0][1])}/">${escapeHtml(top1.name)}</a> (${escapeHtml(top1.developer || '—')}) — ${escapeHtml(String(rows[0][2] || ''))}${Number(rows[0][3]) > 0 ? ` ≈${Number(rows[0][3]).toFixed(2)}` : ''}. <b>New entries:</b> ${rkNum(newCount)} apps entered the paid Top 500 vs the previous snapshot.</p>
+      <p><b>#1:</b> ${RK_APP_PAGE_IDS.has(String(rows[0][1])) ? `<a href="/app/${String(rows[0][1])}/">${escapeHtml(top1.name)}</a>` : `<a href="${escapeHtml(apps[String(rows[0][1])]?.storeUrl || appStoreLink(String(rows[0][1])))}" target="_blank" rel="noopener nofollow">${escapeHtml(top1.name)}</a>`} (${escapeHtml(top1.developer || '—')}) — ${escapeHtml(String(rows[0][2] || ''))}${Number(rows[0][3]) > 0 ? ` ≈${Number(rows[0][3]).toFixed(2)}` : ''}. <b>New entries:</b> ${rkNum(newCount)} apps entered the paid Top 500 vs the previous snapshot.</p>
       ${risers.length ? `<p><b>Top risers:</b> ${risers.map((r) => `${escapeHtml(rkAppMeta(String(r[1])).name)} (${r[0]}, ▲${r[4]})`).join(' · ')}.</p>` : ''}
       <p>Browse the <a href="/rankings/">40-country rankings hub</a>, the <a href="/category/">14 category hubs</a>, or today's <a href="/daily/">daily ranking report</a>.</p>
     </div>
@@ -2872,12 +2879,15 @@ ${pageFooter(dataDate, marketLinks)}`;
             name: `${data.en} Top ${rows.length} Paid ${g.name} Apps`,
             numberOfItems: rows.length,
             itemListOrder: 'https://schema.org/ItemListOrderAscending',
-            itemListElement: rows.slice(0, 20).map((r) => ({
-              '@type': 'ListItem',
-              position: Number(r[0]),
-              name: rkAppMeta(String(r[1])).name,
-              url: `${SITE_URL}/app/${String(r[1])}/`,
-            })),
+            itemListElement: rows.slice(0, 20).map((r) => {
+              const rid = String(r[1]);
+              return {
+                '@type': 'ListItem',
+                position: Number(r[0]),
+                name: rkAppMeta(rid).name,
+                url: RK_APP_PAGE_IDS.has(rid) ? `${SITE_URL}/app/${rid}/` : apps[rid]?.storeUrl || appStoreLink(rid),
+              };
+            }),
           },
           {
             '@type': 'Dataset',

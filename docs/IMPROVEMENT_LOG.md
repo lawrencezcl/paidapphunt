@@ -43,3 +43,26 @@ Each run ships 1–2 small, verified improvements, logs exact checks, and queues
   1. Audit `Content-Security-Policy-Report-Only` against live GTM (`GTM-5WTTQ959` loads `googletagmanager.com`, `google-analytics.com`, `stats.g.doubleclick.net`, etc.) and Cloudflare Web Analytics (`/cdn-cgi/rum`) in browser before promoting to enforcing `Content-Security-Policy` in `public/_headers`.
   2. Review `/analytics/` search telemetry once organic queries accumulate and expand Thin-Content-passing `/alternatives/*` or `/pricing-model/*` pages using real snapshot data only.
   3. Audit `llms-full.txt` byte budget and `sitemap.xml` hygiene as daily teardowns grow.
+
+---
+
+## 2026-12-30 20:40 UTC / 2026-12-31 04:40 CST (Cycle 3, synced to `1ff28f4`)
+- **Live health probe (`https://paidapphunt.com/`)**:
+  - `/` `200` (`7,376 B`), `/rankings/` `200` (`45,459 B`), `/daily/` `200` (`28,295 B`), `/ppp/` `200` (`196,765 B`), `/paywall/` `200` (`178,936 B`)
+  - `/rss/price-drops.xml` `200` (`2,937 B`), `/api/badge/904237743.svg` `200` (`1,203 B`), `/api/card/904237743.svg` `200` (`3,414 B`)
+  - `/sitemap.xml` `200` (`193,264 B`), `/llms-full.txt` `200` (`16,970 B` <= `102,400 B`)
+  - `http://paidapphunt.com/` -> `301 https://paidapphunt.com/`; `/market/us/` -> `301 /rankings/us/`
+  - `Content-Security-Policy-Report-Only` active; live HTML confirms `GTM-5WTTQ959` and no Cloudflare Web Analytics (`cloudflareinsights`/`/cdn-cgi/rum`) snippet injected.
+  - Note: Built-in webview browser was unavailable in this headless session (`conversation is not open in any Hub window`), so live browser CSP-Report-Only console verification remains pending before promoting to enforcing `Content-Security-Policy`.
+- **Fixed (2 items)**:
+  1. `scripts/build-static.mjs`: Eliminated all `663` broken internal links across `dist/` (`501` in `/category/*`, `135` in `/teardown/*`, `13` in `/rankings/*` `#1` summary/JSON-LD, `14` `/tag/genre-*` links on `/tag/index.html`) by gating `/app/<id>/` hrefs and ItemList URLs on `topAppSet.has(id)` (falling back to the verified App Store URL or `/paywall/` CTA) and excluding deleted `genre-*` aliases from `/tag/` hub listings.
+  2. `scripts/build-growth.mjs`: Expanded Thin-Content-passing growth pages using 100% real snapshot data — added 3 `/pricing-model/one-time-vs-subscription/<cat>/` hubs (`finance`, `music`, `education`) and 2 `/alternatives/<brand>/` matrices (`/alternatives/camscanner/` in Business 6000 and `/alternatives/logic-pro/` in Music 6011), all 5 passing the 3-rule Thin-Content Gate.
+- **Verification**:
+  - `npm run lint`: `tsc --noEmit` exited 0.
+  - `npm test`: `43/43` passed (`0` failed, `0` skipped).
+  - `npm run build`: exited 0 (`vs={total:18, indexable:14, noindex:4}`, `sitemapAdded=56`, `totalUrls=1106`, `llms-full.txt=16970 bytes`).
+  - Full `dist/` HTML link audit: `1,114` HTML files scanned -> `0` `/market/` links, `0` broken internal `href`s (down from `663`); `dist/sitemap.xml` `1,106` unique `<loc>` (`0` `/market/`, `0` `/tag/genre-`).
+- **Next queued items**:
+  1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
+  2. Inspect `/api/analytics/overview` search telemetry as organic traffic grows, and verify whether `build-daily-report.mjs` / `daily-sync` should also commit `content/daily/<date>.md` or keep CI-only generation.
+  3. Audit `llms-full.txt` byte budget and `dist/` asset bundle splitting (`index.js` ~585 kB Vite chunk warning) if needed.

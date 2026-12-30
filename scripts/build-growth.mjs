@@ -1954,8 +1954,8 @@ for (const seed of vsSeeds) {
   vsDirectory.push({ routePath: seed.routePath, title: seed.h1, group: 'VS 对比', passed: gate.passed, note: gate.passed ? '已过检' : gate.reasons.join('; ') });
 }
 
-// 4 Seed /pricing-model/one-time-vs-subscription/<cat>/ pages
-const pricingModelCats = ['productivity', 'photo-video', 'utilities', 'health-fitness'];
+// 7 Seed /pricing-model/one-time-vs-subscription/<cat>/ pages
+const pricingModelCats = ['productivity', 'photo-video', 'utilities', 'health-fitness', 'finance', 'music', 'education'];
 for (const slug of pricingModelCats) {
   const g = genreBySlug.get(slug);
   if (!g) continue;
@@ -2062,6 +2062,20 @@ const altSeeds = [
     genreId: '6013',
     preferredIds: ['1241909999', '1202650514', '686923970', '1062745479', '1164801111', '363978811', '1044950341'],
     subtitle: '面向耐力运动与 Apple Watch 用户，精选健康健美（6013）付费榜真实买断制训练、地图与 HealthKit 分析工具。',
+  },
+  {
+    routePath: '/alternatives/camscanner/',
+    brand: 'CamScanner',
+    genreId: '6000',
+    preferredIds: ['342548956', '347345474', '335047649', '307868751', '401818935'],
+    subtitle: '面向拒绝文档扫描与名片 OCR 年费订阅的商务用户，汇总 PaidAppHunt 商务分类（6000）付费榜真实买断扫描与 PDF 工具。',
+  },
+  {
+    routePath: '/alternatives/logic-pro/',
+    brand: 'Logic Pro / GarageBand 订阅扩展',
+    genreId: '6011',
+    preferredIds: ['1207839273', '432850619', '1633243177', '363738376', '497716362', '467923185', '298206806'],
+    subtitle: '面向移动端编曲、多轨录音与专业乐谱演奏者，汇总 PaidAppHunt 音乐分类（6011）付费榜真实买断 DAW、循环采样与练习工具。',
   },
 ];
 
