@@ -38,7 +38,7 @@ const TEARDOWNS_DIR = path.resolve('content/teardowns');
 const DIST_DIR = path.resolve('dist');
 const SITEMAP_FILE = path.join(DIST_DIR, 'sitemap.xml');
 const CONTACT_EMAIL = 'submit@paidapphunt.com';
-const GA4_ID = 'G-5ZTYX8KBWH';
+const GTM_ID = 'GTM-5WTTQ959';
 const MAX_LLMS_FULL_BYTES = 102400;
 const TOP_APP_PAGES_LIMIT = 200; // Matches build-static.mjs
 const TOP_PPP_APPS_LIMIT = 25;
@@ -512,14 +512,13 @@ function renderHead({ title, description, canonicalPath, jsonLd, robots = 'index
     <link rel="alternate" type="application/rss+xml" title="PaidAppHunt Price Drops RSS" href="/rss/price-drops.xml" />
     <link rel="alternate" type="application/rss+xml" title="PaidAppHunt Chart Movers RSS" href="/rss/movers.xml" />
     ${jsonLd ? `<script type="application/ld+json">${serializeJsonLd(jsonLd)}</script>` : ''}
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=${GA4_ID}"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', '${GA4_ID}');
-    </script>
+    <!-- Google Tag Manager -->
+    <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+    new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+    })(window,document,'script','dataLayer','${GTM_ID}');</script>
+    <!-- End Google Tag Manager -->
     <style>${GROWTH_CSS}</style>
   </head>
   <body>
