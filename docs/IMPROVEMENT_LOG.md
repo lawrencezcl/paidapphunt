@@ -21,3 +21,25 @@ Each run ships 1–2 small, verified improvements, logs exact checks, and queues
   2. Audit `/paywall/` icon loading (`is1-ssl.mzstatic.com` lazy-loading / `decoding="async"` / `loading="lazy"`) so icons render reliably.
   3. Check `/analytics/` zero-result search queries (if accessible) and expand Thin-Content-passing `/alternatives/*` or `/pricing-model/*` pages using real chart data only.
   4. Audit `llms-full.txt` byte budget and `sitemap.xml` hygiene as daily teardowns grow.
+
+---
+
+## 2026-12-30 14:41 UTC / 22:41 CST (Cycle 2, synced to `daf45d5`)
+- **Live health probe (`https://paidapphunt.com/`)**:
+  - `/` `200` (`7,354 B`), `/rankings/` `200` (`45,459 B`), `/daily/` `200` (`28,295 B`), `/ppp/` `200` (`196,473 B`), `/paywall/` `200` (`170,244 B`)
+  - `/rss/price-drops.xml` `200` (`2,937 B`), `/api/badge/904237743.svg` `200` (`1,203 B`), `/api/card/904237743.svg` `200` (`3,414 B`)
+  - `/sitemap.xml` `200` (`193,264 B`), `/llms-full.txt` `200` (`16,970 B` <= `102,400 B`)
+  - `http://paidapphunt.com/` -> `301 https://paidapphunt.com/`
+  - `Content-Security-Policy-Report-Only` active (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Strict-Transport-Security: max-age=31536000; includeSubDomains`). Note: `daf45d5` migrated inline GA4 (`G-5ZTYX8KBWH`) to GTM (`GTM-5WTTQ959`) across `index.html`, `build-static.mjs`, and `build-growth.mjs`.
+- **Fixed (2 items)**:
+  1. `scripts/build-static.mjs`: Replaced all remaining internal `/market/<cc>/` links (which hit 301 redirects to `/rankings/<cc>/` after `dist/market` removal) across `dist/index.html` fallback, `/app/<id>/`, `/category/<slug>/`, `/rankings/<cc>/` (self-redirect link), `/404.html`, `/analytics/` click target builder, and `llms.txt` with canonical `/rankings/` routes while preserving external `301` redirects in `public/_redirects`.
+  2. `scripts/build-growth.mjs`: Hardened `/paywall/` and growth-page `mzstatic` icon loading — added `prev-charts.json` metadata fallback for apps temporarily outside today's Top 500 (restoring `sun-seeker`'s icon), added `width`/`height`, `decoding="async"`, `referrerpolicy="no-referrer"`, `object-fit: cover`, and CSP-safe capturing `error` fallback to deterministic colored-initials `.icon-fallback` badges (covering missing-icon apps like `knots-3d`).
+- **Verification**:
+  - `npm run lint`: `tsc --noEmit` exited 0.
+  - `npm test`: `43/43` passed (`0` failed, `0` skipped).
+  - `npm run build`: exited 0 (`build-rankings`: 40 markets, 286,360 rows; `build-tags`: 11,409 apps, 81 tags; `build-static`: 1,050 URLs; `build-growth`: `diff={trueNew:1550, drops:4, rises:27, movers:40}`, `vs={total:13, indexable:9, noindex:4}`, `paywall=1 (175 items)`, `llms-full.txt=16970 bytes`, `sitemap totalUrls=1101`).
+  - Post-build hygiene: `0` `/market/` links in checked `dist/` HTML & `llms.txt`; `sitemap.xml` `1101` unique `<loc>` (`0` `/tag/genre-`); `GTM-5WTTQ959` verified in static templates; `dist/paywall/index.html` `175` items (`0` missing `initials`/`bg`, capturing `error` handler present).
+- **Next queued items**:
+  1. Audit `Content-Security-Policy-Report-Only` against live GTM (`GTM-5WTTQ959` loads `googletagmanager.com`, `google-analytics.com`, `stats.g.doubleclick.net`, etc.) and Cloudflare Web Analytics (`/cdn-cgi/rum`) in browser before promoting to enforcing `Content-Security-Policy` in `public/_headers`.
+  2. Review `/analytics/` search telemetry once organic queries accumulate and expand Thin-Content-passing `/alternatives/*` or `/pricing-model/*` pages using real snapshot data only.
+  3. Audit `llms-full.txt` byte budget and `sitemap.xml` hygiene as daily teardowns grow.

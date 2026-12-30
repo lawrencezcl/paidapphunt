@@ -761,7 +761,7 @@ for (const appId of topAppIds) {
       const m = markets[code];
       const formatted = formatLocalPrice(f.price, f.cur || m?.cur);
       return `        <tr>
-          <td><a href="/market/${code}/">${escapeHtml(m ? m.en : code)}</a></td>
+          <td><a href="/rankings/${code}/">${escapeHtml(m ? m.en : code)}</a></td>
           <td class="rank">#${f.rank}</td>
           <td class="price">${escapeHtml(formatted)}</td>
         </tr>`;
@@ -1009,7 +1009,7 @@ for (const genre of CATEGORY_GENRES_SSG) {
 
   const marketChipLinks = marketEntries
     .slice(0, 12)
-    .map(([code, m]) => `<li><a href="/market/${code}/">${escapeHtml(m.en || code)}</a></li>`)
+    .map(([code, m]) => `<li><a href="/rankings/${code}/">${escapeHtml(m.en || code)}</a></li>`)
     .join('');
 
   const html = `${pageHead({ title, description, canonicalPath, jsonLd, ogImage })}
@@ -2443,7 +2443,7 @@ ${pageFooter(dataDate, marketLinks)}`;
                 if (c.kind === 'teardown' && safeId(targetId)) href = '/teardown/' + encodeURIComponent(targetId) + '/';
                 else if (c.kind === 'app' && /^[0-9]{4,15}$/.test(targetId)) href = '/app/' + targetId + '/';
                 else if (c.kind === 'tag' && safeId(targetId)) href = '/search?tag=' + encodeURIComponent(targetId);
-                else if (c.kind === 'market' && /^[a-z]{2}$/.test(targetId)) href = '/market/' + targetId + '/';
+                else if (c.kind === 'market' && /^[a-z]{2}$/.test(targetId)) href = '/rankings/' + targetId + '/';
                 if (href) {
                   var tlink = document.createElement('a');
                   tlink.href = href; tlink.textContent = targetId;
@@ -2823,7 +2823,7 @@ ${pageFooter(dataDate, marketLinks)}`;
     <div class="rk-box"><h2>今日速览 / ${escapeHtml(data.en)} snapshot</h2>
       <p><b>#1:</b> <a href="/app/${String(rows[0][1])}/">${escapeHtml(top1.name)}</a> (${escapeHtml(top1.developer || '—')}) — ${escapeHtml(String(rows[0][2] || ''))}${Number(rows[0][3]) > 0 ? ` ≈${Number(rows[0][3]).toFixed(2)}` : ''}. <b>New entries:</b> ${rkNum(newCount)} apps entered the paid Top 500 vs the previous snapshot.</p>
       ${risers.length ? `<p><b>Top risers:</b> ${risers.map((r) => `${escapeHtml(rkAppMeta(String(r[1])).name)} (${r[0]}, ▲${r[4]})`).join(' · ')}.</p>` : ''}
-      <p>Browse the <a href="/market/${cc}/">${escapeHtml(data.en)} market hub</a>, the <a href="/category/">14 category hubs</a>, or today's <a href="/daily/">daily ranking report</a>.</p>
+      <p>Browse the <a href="/rankings/">40-country rankings hub</a>, the <a href="/category/">14 category hubs</a>, or today's <a href="/daily/">daily ranking report</a>.</p>
     </div>
     <h2>Full ranking · 1–${rkNum(rows.length)}</h2>
     ${rkTableHtml(rows, { showGenre: true, cur: data.cur })}
@@ -3243,7 +3243,7 @@ ${pageFooter(dataDate, marketLinks)}`;
           <h2>主流国家榜单</h2>
           <ul>
             ${popularMarkets
-              .map((m) => `<li><a href="/market/${m.code}/">${escapeHtml(m.zh)} / ${escapeHtml(m.en)}</a></li>`)
+              .map((m) => `<li><a href="/rankings/${m.code}/">${escapeHtml(m.zh)} / ${escapeHtml(m.en)}</a></li>`)
               .join('\n            ')}
           </ul>
         </div>
@@ -3335,9 +3335,9 @@ const llmdTxt = `# PaidAppHunt
 
 ## Key facts (safe to cite)
 
-- Language split (bilingual site): Interactive web app UI supports Simplified Chinese and English; static data hubs (/market/*, /app/*, /category/*, /tag/*) are primarily English with explicit local currency prefixes (e.g. NT$, MX$, CL$, CO$, HK$, S$, A$, CA$, NZ$) and storefront rating labels (e.g. US ratings); long-form deep-dive teardowns (/teardown/*) and the homepage/about metadata are in Simplified Chinese.
+- Language split (bilingual site): Interactive web app UI supports Simplified Chinese and English; static data hubs (/rankings/*, /app/*, /category/*, /tag/*) are primarily English with explicit local currency prefixes (e.g. NT$, MX$, CL$, CO$, HK$, S$, A$, CA$, NZ$) and storefront rating labels (e.g. US ratings); long-form deep-dive teardowns (/teardown/*) and the homepage/about metadata are in Simplified Chinese.
 - Coverage: 40 countries × Top Paid / Top Grossing / category charts, refreshed daily at 02:00 UTC; ${Intl.NumberFormat('en').format(Object.keys(apps).length)} unique apps in the ${dataDate} snapshot.
-- Market hub pages (https://paidapphunt.com/market/us/ through /market/nz/) list each country's Top 10 paid apps with unambiguous local currency prefixes, storefront-labeled ratings, rank deltas, and links to matching teardowns.
+- Country rankings pages (https://paidapphunt.com/rankings/us/ through /rankings/nz/) list each country's Top 500 paid apps with unambiguous local currency prefixes, storefront-labeled ratings, rank deltas, and links to matching teardowns.
 - App pages (https://paidapphunt.com/app/<apple-track-id>/) document cross-country footprint, USD estimate range, storefront-labeled ratings, direct App Store link, and links to matching teardowns.
 - Data source: official Apple App Store RSS feeds + iTunes Lookup API. Prices are storefront list prices; USD figures are approximate conversions.
 - Data honesty: rank, price and rating figures are directly observed from public feeds; revenue estimates in teardowns are directional research signals, not audited developer earnings.
@@ -3351,7 +3351,7 @@ const llmdTxt = `# PaidAppHunt
 - Deep teardowns hub (Simplified Chinese, 10k+ chars each): https://paidapphunt.com/teardown/
 - Full-site search (apps, markets, tags + full-text search across teardown article bodies): https://paidapphunt.com/search
 - Anonymous analytics dashboard (teardown read counts, search keyword & zero-result analysis): https://paidapphunt.com/analytics/
-- Country market hubs (40): https://paidapphunt.com/market/us/ | /market/jp/ | /market/gb/ | /market/de/ | /market/cn/ | /market/tw/ | /market/hk/ | /market/kr/ | /market/au/ | … full list in the sitemap
+- Country Top-500 rankings (40): https://paidapphunt.com/rankings/us/ | /rankings/jp/ | /rankings/gb/ | /rankings/de/ | /rankings/cn/ | /rankings/tw/ | /rankings/hk/ | /rankings/kr/ | /rankings/au/ | … full list in the sitemap
 - Category hubs (14 genres): https://paidapphunt.com/category/
 - Curated scenario tags (60 hubs): https://paidapphunt.com/tag/
 - App research pages: https://paidapphunt.com/app/<apple-track-id>/
@@ -3371,11 +3371,11 @@ ${llmsAppList}
 
 ## Crawl guidance
 
-- Bilingual site: data hubs (/market/*, /app/*, /category/*, /tag/*) are primarily English; long-form teardowns (/teardown/*), /about/, and homepage metadata are Simplified Chinese.
+- Bilingual site: data hubs (/rankings/*, /app/*, /category/*, /tag/*) are primarily English; long-form teardowns (/teardown/*), /about/, and homepage metadata are Simplified Chinese.
 - Sitemap: https://paidapphunt.com/sitemap.xml
 - Robots: https://paidapphunt.com/robots.txt (AI crawlers explicitly allowed)
 - Unknown routes return real HTTP 404 via /404.html (noindex).
-- /market/*, /app/*, /category/*, /tag/*, /teardown/*, and /about/ are static HTML — no JS rendering required.
+- /rankings/*, /app/*, /category/*, /tag/*, /teardown/*, and /about/ are static HTML — no JS rendering required.
 `;
 fs.writeFileSync(path.join(DIST_DIR, 'llms.txt'), llmdTxt, 'utf8');
 
@@ -3476,7 +3476,7 @@ if (fs.existsSync(indexHtmlPath)) {
       .join('\n          ');
     const featuredMarkets = ['us', 'jp', 'cn', 'tw', 'hk', 'kr', 'de', 'gb', 'au', 'fr']
       .filter((cc) => markets[cc])
-      .map((cc) => `<li><a href="/market/${cc}/">${escapeHtml(markets[cc].zh)} / ${escapeHtml(markets[cc].en)}</a></li>`)
+      .map((cc) => `<li><a href="/rankings/${cc}/">${escapeHtml(markets[cc].zh)} / ${escapeHtml(markets[cc].en)}</a></li>`)
       .join('\n          ');
     const staticFallback = `<div id="root">
       <main style="max-width:880px;margin:0 auto;padding:32px 20px;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;line-height:1.6;">
@@ -3484,7 +3484,7 @@ if (fs.existsSync(indexHtmlPath)) {
         <p>每日追踪全球 40 个国家/地区 Apple App Store 买断付费榜、内购畅销榜与分类榜，提供本地币种定价对比、互动 3D 热度地球与中文万字深度拆解（中英双语界面与数据，快照日期 ${escapeHtml(dataDate)}）。</p>
         <nav aria-label="Primary links">
           <a href="/teardown/">深度拆解（${teardownDocs.length} 篇）</a> ·
-          <a href="/market/us/">美国付费榜</a> ·
+          <a href="/rankings/us/">美国付费榜</a> ·
           <a href="/category/">14 大分类榜单</a> ·
           <a href="/tag/">${indexableTagCount} 个场景标签</a> ·
           <a href="/search">全站搜索</a> ·

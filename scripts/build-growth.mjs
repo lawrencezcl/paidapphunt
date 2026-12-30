@@ -49,6 +49,35 @@ const PRICE_DIFF_MARKETS = new Set([
   'es', 'it', 'nl', 'se', 'ch', 'br', 'mx', 'in',
 ]);
 const MANDATORY_DISCLAIMER = '仅展示公开 Storefront 标价，不含税差/汇兑，不提供代充教程。';
+const ICON_FALLBACK_PALETTE = [
+  '#2563eb', '#0891b2', '#7c3aed', '#db2777', '#ea580c',
+  '#059669', '#d97706', '#4f46e5', '#0d9488', '#dc2626',
+];
+
+function monogramColor(seed) {
+  let h = 0;
+  const s = String(seed || 'App');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return ICON_FALLBACK_PALETTE[h % ICON_FALLBACK_PALETTE.length];
+}
+
+function monogramInitials(name) {
+  const clean = String(name || '').replace(/[^\p{L}\p{N}\s]/gu, '').trim();
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2 && /[A-Za-z]/.test(parts[0][0] || '')) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return clean.slice(0, 2).toUpperCase() || 'AP';
+}
+
+function renderAppIconHtml(iconUrl, appName, sizePx = 42, radiusPx = 10) {
+  const initials = monogramInitials(appName);
+  const bg = monogramColor(appName);
+  if (iconUrl) {
+    return `<img src="${escapeHtml(iconUrl)}" alt="" width="${sizePx}" height="${sizePx}" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-initials="${escapeHtml(initials)}" data-bg="${bg}" />`;
+  }
+  return `<span class="icon-fallback" style="width:${sizePx}px;height:${sizePx}px;border-radius:${radiusPx}px;background:${bg};font-size:${sizePx >= 40 ? 13 : 11}px;" aria-hidden="true">${escapeHtml(initials)}</span>`;
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -425,7 +454,7 @@ const GROWTH_CSS = `
   .badge.under { color: var(--cool); background: var(--blue-bg); }
   .badge.warn { color: var(--accent); background: var(--surface-muted); border: 1px solid var(--border-strong); }
   .app-cell { display: flex; align-items: center; gap: 10px; }
-  .app-cell img { width: 34px; height: 34px; border-radius: 8px; flex: none; background: var(--surface-muted); }
+  .app-cell img { width: 34px; height: 34px; border-radius: 8px; flex: none; object-fit: cover; background: var(--surface-muted); }
   .app-cell .dev { color: var(--fg-subtle); font-size: 11px; }
   .notice {
     border-left: 3px solid var(--accent); background: var(--card); border-radius: 0 10px 10px 0;
@@ -439,7 +468,11 @@ const GROWTH_CSS = `
     display: flex; flex-direction: column; gap: 8px;
   }
   .card-head { display: flex; gap: 10px; align-items: center; }
-  .card-head img { width: 42px; height: 42px; border-radius: 10px; flex: none; background: var(--surface-muted); }
+  .card-head img { width: 42px; height: 42px; border-radius: 10px; flex: none; object-fit: cover; background: var(--surface-muted); }
+  .icon-fallback {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    color: #fff; font-weight: 700; letter-spacing: 0.02em; user-select: none;
+  }
   .card-title { font-weight: 700; font-size: 14px; color: var(--fg-strong); line-height: 1.3; }
   .card-sub { font-size: 11px; color: var(--fg-subtle); }
   .card-desc { font-size: 12px; color: var(--fg-muted); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0; }
@@ -1205,7 +1238,7 @@ function renderOutlierRowsSsr(genreId) {
   }
   return rows.map((r) => {
     const href = topStaticAppIds.has(r.id) ? `/app/${r.id}/` : appStoreLink(r.id);
-    const img = r.icon ? `<img src="${escapeHtml(r.icon)}" alt="" loading="lazy" />` : '';
+    const img = renderAppIconHtml(r.icon, r.name, 34, 8);
     return `              <tr>
                 <td><div class="app-cell">${img}<div><a href="${href}">${escapeHtml(r.name)}</a><div class="dev">${escapeHtml(r.developer)} · ${r.countryCount} 国</div></div></div></td>
                 <td class="num">${r.usUsd ? `$${r.usUsd.toFixed(2)}` : '—'}</td>
@@ -1458,7 +1491,7 @@ ${renderOutlierRowsSsr(gId)}
           outliersHeading.textContent = res.genre.zh + ' · Top 20 跨区价差 / 倒挂付费 App';
           outlierTbody.innerHTML = outs.length ? outs.map(function (o) {
             var href = topSet.has(o.id) ? '/app/' + o.id + '/' : 'https://apps.apple.com/app/id' + o.id;
-            var img = o.icon ? '<img src="' + esc(o.icon) + '" alt="" loading="lazy" />' : '';
+            var img = o.icon ? '<img src="' + esc(o.icon) + '" alt="" width="34" height="34" loading="lazy" decoding="async" referrerpolicy="no-referrer" />' : '';
             return '<tr>' +
               '<td><div class="app-cell">' + img + '<div><a href="' + href + '">' + esc(o.name) + '</a><div class="dev">' + esc(o.developer) + ' · ' + o.countryCount + ' 国</div></div></div></td>' +
               '<td class="num">' + (o.usUsd ? '$' + o.usUsd.toFixed(2) : '—') + '</td>' +
@@ -1597,7 +1630,7 @@ for (const item of topPppApps) {
   const html = `${renderHead({ title, description, canonicalPath, jsonLd, activeNav: 'ppp' })}
       <div class="crumb"><a href="/">首页</a> / <a href="/ppp/">PPP</a>${gInfo ? ` / <a href="/ppp/${gInfo.slug}/">${escapeHtml(gInfo.zh)}</a>` : ''} / ${escapeHtml(app.name)}</div>
       <div class="card-head" style="margin-bottom:10px;">
-        ${app.icon ? `<img src="${escapeHtml(app.icon)}" alt="" style="width:64px;height:64px;border-radius:14px;" />` : ''}
+        ${app.icon ? `<img src="${escapeHtml(app.icon)}" alt="" width="64" height="64" decoding="async" referrerpolicy="no-referrer" style="width:64px;height:64px;border-radius:14px;" />` : ''}
         <div>
           <h1 style="margin:0;">${escapeHtml(app.name)} · 跨国 PPP 定价透视</h1>
           <p class="subtitle" style="margin:2px 0 0;">${escapeHtml(app.developer)} · ${escapeHtml(app.genreName || 'iOS')} · ${item.countryCount}/40 国在榜 · 快照 ${escapeHtml(dataDate)}</p>
@@ -2054,7 +2087,7 @@ for (const seed of altSeeds) {
     const appHref = topStaticAppIds.has(c.id) ? `/app/${c.id}/` : appStoreLink(c.id);
     const pct = usMedInfo ? Math.round(((c.priceUsd - usMedInfo.medianUsd) / usMedInfo.medianUsd) * 100) : 0;
     return `            <tr>
-              <td><div class="app-cell">${c.a.icon ? `<img src="${escapeHtml(c.a.icon)}" alt="" loading="lazy" />` : ''}<div><a href="${appHref}">${escapeHtml(c.a.name)}</a><div class="dev">${escapeHtml(c.a.developer)}</div></div></div></td>
+              <td><div class="app-cell">${renderAppIconHtml(c.a.icon, c.a.name, 34, 8)}<div><a href="${appHref}">${escapeHtml(c.a.name)}</a><div class="dev">${escapeHtml(c.a.developer)}</div></div></div></td>
               <td class="num price">${escapeHtml(c.priceText)}</td>
               <td class="num"><span class="badge ${pct > 15 ? 'over' : pct < -15 ? 'under' : 'ok'}">${pct >= 0 ? '+' : ''}${pct}%</span></td>
               <td class="num">${c.fp.size}/40</td>
@@ -2142,7 +2175,7 @@ ${renderFooter(dataDate)}`;
 {
   const canonicalPath = '/paywall/';
   const paywallItems = teardownDocs.map((td) => {
-    const app = apps[td.appId] || null;
+    const app = apps[td.appId] || prevSnapshot?.apps?.[td.appId] || null;
     const fp = td.appId ? appFootprint.get(td.appId) : null;
     const usEntry = fp?.get('us');
     const usd = Number(usEntry?.usd || app?.usPrice || 0);
@@ -2182,6 +2215,8 @@ ${renderFooter(dataDate)}`;
       name: td.appName,
       developer: td.developer,
       icon: app?.icon || '',
+      initials: monogramInitials(td.appName),
+      bg: monogramColor(td.appName),
       priceLabel,
       usd,
       countryCount: fp ? fp.size : 0,
@@ -2226,7 +2261,7 @@ ${renderFooter(dataDate)}`;
 
   const ssrCards = paywallItems.slice(0, 18).map((it) => `        <article class="card">
           <div class="card-head">
-            ${it.icon ? `<img src="${escapeHtml(it.icon)}" alt="" loading="lazy" />` : ''}
+            ${renderAppIconHtml(it.icon, it.name, 42, 10)}
             <div>
               <div class="card-title"><a href="/teardown/${it.slug}/">${escapeHtml(it.name)}</a></div>
               <div class="card-sub">${escapeHtml(it.developer)} · ${it.countryCount} 国${it.rating ? ` · ${it.rating}★` : ''}</div>
@@ -2335,7 +2370,9 @@ ${ssrCards}
             return;
           }
           grid.innerHTML = filtered.map(function (it) {
-            var img = it.icon ? '<img src="' + esc(it.icon) + '" alt="" loading="lazy" />' : '';
+            var img = it.icon
+              ? '<img src="' + esc(it.icon) + '" alt="" width="42" height="42" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-initials="' + esc(it.initials || 'AP') + '" data-bg="' + esc(it.bg || '#2563eb') + '" />'
+              : '<span class="icon-fallback" style="width:42px;height:42px;border-radius:10px;background:' + esc(it.bg || '#2563eb') + ';font-size:13px;" aria-hidden="true">' + esc(it.initials || 'AP') + '</span>';
             var rightLink = it.hasAppPage ? '<a href="/app/' + it.appId + '/">App 档案</a>' : (it.appId ? '<a href="https://apps.apple.com/app/id' + it.appId + '" rel="noopener noreferrer">App Store ↗</a>' : '');
             return '<article class="card">' +
               '<div class="card-head">' + img + '<div><div class="card-title"><a href="/teardown/' + esc(it.slug) + '/">' + esc(it.name) + '</a></div><div class="card-sub">' + esc(it.developer) + ' · ' + it.countryCount + ' 国' + (it.rating ? ' · ' + it.rating + '★' : '') + '</div></div></div>' +
@@ -2345,6 +2382,17 @@ ${ssrCards}
             '</article>';
           }).join('');
         }
+
+        grid.addEventListener('error', function (ev) {
+          var el = ev.target;
+          if (!el || el.tagName !== 'IMG' || !el.parentNode) return;
+          var span = document.createElement('span');
+          span.className = 'icon-fallback';
+          span.style.cssText = 'width:42px;height:42px;border-radius:10px;font-size:13px;background:' + (el.getAttribute('data-bg') || '#2563eb');
+          span.setAttribute('aria-hidden', 'true');
+          span.textContent = el.getAttribute('data-initials') || 'AP';
+          el.parentNode.replaceChild(span, el);
+        }, true);
 
         [wEl, tEl, aEl, cEl].forEach(function (el) { el.addEventListener('change', render); });
         document.getElementById('pw-reset').addEventListener('click', function () {
