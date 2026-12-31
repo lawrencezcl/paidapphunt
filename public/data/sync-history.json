@@ -1,5 +1,89 @@
 [
   {
+    "date": "2026-12-31",
+    "fetchedAt": "2026-12-31T09:00:11.845Z",
+    "durationMs": 431601,
+    "countryCount": 40,
+    "feedsOk": 668,
+    "feedsTotal": 668,
+    "categoryFeeds": 560,
+    "totalRows": 75771,
+    "uniqueApps": 11411,
+    "newEntries": 11349,
+    "rankMovers": 53335,
+    "hasBaseline": true,
+    "avgPaidUsd": 6.19,
+    "paidAllAvgRows": 500,
+    "paidAllGte500": 40,
+    "paidAllGte200": 40,
+    "amtCountries": 0,
+    "enrichmentStats": {
+      "totalUnique": 11411,
+      "attempted": 11411,
+      "valid": 9537,
+      "trueZero": 1874,
+      "missing": 0,
+      "regionalRecovered": 2218,
+      "cacheReused": 0
+    },
+    "topRisers": [
+      {
+        "id": "1241909999",
+        "name": "WorkOutDoors",
+        "countryCode": "IE",
+        "chartKey": "paid:all",
+        "rank": 29,
+        "delta": 455,
+        "priceLabel": "€9.99"
+      },
+      {
+        "id": "581258186",
+        "name": "Hue Disco",
+        "countryCode": "NL",
+        "chartKey": "paid:all",
+        "rank": 42,
+        "delta": 453,
+        "priceLabel": "€ 8,99"
+      },
+      {
+        "id": "6839571330",
+        "name": "Moon Sweepers!",
+        "countryCode": "IN",
+        "chartKey": "paid:all",
+        "rank": 78,
+        "delta": 421,
+        "priceLabel": "₹ 499"
+      },
+      {
+        "id": "6817070335",
+        "name": "Deck-Man: Cassette Player",
+        "countryCode": "ID",
+        "chartKey": "paid:all",
+        "rank": 30,
+        "delta": 415,
+        "priceLabel": "Rp 99ribu"
+      },
+      {
+        "id": "6480510866",
+        "name": "MobileFamilyTree 11",
+        "countryCode": "CH",
+        "chartKey": "paid:all",
+        "rank": 29,
+        "delta": 409,
+        "priceLabel": "CHF 14.00"
+      },
+      {
+        "id": "6838600152",
+        "name": "Super 808 Drums - Drum Machine",
+        "countryCode": "NO",
+        "chartKey": "paid:all",
+        "rank": 17,
+        "delta": 406,
+        "priceLabel": "59,00 kr"
+      }
+    ]
+  },
+  {
     "date": "2026-12-30",
     "fetchedAt": "2026-12-30T09:02:08.485Z",
     "durationMs": 434901,
