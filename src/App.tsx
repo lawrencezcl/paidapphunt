@@ -1,22 +1,31 @@
 import { Pause, Play, RefreshCw, RotateCcw } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AppDetailDialog } from './components/AppDetailDialog';
 import { CommandPalette } from './components/CommandPalette';
-import { DirectoryView } from './components/DirectoryView';
 import { GlobeCanvas } from './components/GlobeCanvas';
 import { NewsletterBox } from './components/NewsletterBox';
 import { OpportunityRadar } from './components/OpportunityRadar';
 import { RegionPanel } from './components/RegionPanel';
-import { SavedView } from './components/SavedView';
-import { SearchView } from './components/SearchView';
 import { SyncStatusDialog } from './components/SyncStatusDialog';
-import { TeardownsView } from './components/TeardownsView';
 import { TopBar } from './components/TopBar';
 import { useSaved } from './hooks/useSaved';
 import { computeMarketMetrics } from './lib/analytics';
 import { submitEnabled } from './lib/monetize';
 import { createSavedSnapshotMeta, type SavedSnapshotMeta } from './lib/opportunities';
-import SubmitPage from './pages/SubmitPage';
+
+const DirectoryView = lazy(() =>
+  import('./components/DirectoryView').then((m) => ({ default: m.DirectoryView })),
+);
+const TeardownsView = lazy(() =>
+  import('./components/TeardownsView').then((m) => ({ default: m.TeardownsView })),
+);
+const SearchView = lazy(() =>
+  import('./components/SearchView').then((m) => ({ default: m.SearchView })),
+);
+const SavedView = lazy(() =>
+  import('./components/SavedView').then((m) => ({ default: m.SavedView })),
+);
+const SubmitPage = lazy(() => import('./pages/SubmitPage'));
 import {
   CHANNEL_OPTIONS,
   COPY,
@@ -815,62 +824,75 @@ export default function App() {
             onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
           />
           </>
-        ) : activeTab === 'directory' ? (
-          <DirectoryView
-            snapshot={snapshot}
-            locale={locale}
-            channel={channel}
-            genre={genre}
-            countryFilter={dirCountry}
-            savedSet={savedSet}
-            tagsPayload={tagsPayload}
-            onChangeChannel={setChannel}
-            onChangeGenre={setGenre}
-            onChangeCountry={setDirCountry}
-            onToggleSave={handleToggleSave}
-            onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
-            onSelectTag={(tag) => openSearch('', tag)}
-          />
-        ) : activeTab === 'teardowns' ? (
-          <TeardownsView
-            items={teardownsIndex}
-            loadingIndex={teardownsLoading}
-            activeSlug={activeTeardownSlug}
-            snapshot={snapshot}
-            locale={locale}
-            tagsPayload={tagsPayload}
-            onSelectSlug={(slug) => openTeardown(slug)}
-            onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
-          />
-        ) : activeTab === 'search' ? (
-          <SearchView
-            key={`search-${searchNonce}`}
-            snapshot={snapshot}
-            locale={locale}
-            initialQuery={searchQuery}
-            initialTag={searchTag}
-            onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
-            onPickCountry={(cc) => {
-              setSelectedCountry(cc);
-              selectTab('globe');
-            }}
-            onOpenTeardown={(slug) => openTeardown(slug)}
-            onGoGlobe={() => selectTab('globe')}
-          />
-        ) : activeTab === 'submit' ? (
-          <SubmitPage locale={locale} onBack={() => selectTab('globe')} />
         ) : (
-          <SavedView
-            snapshot={snapshot}
-            savedIds={savedIds}
-            savedMetaMap={savedMetaMap}
-            tagsPayload={tagsPayload}
-            locale={locale}
-            onToggleSave={handleToggleSave}
-            onClearSaved={clearSaved}
-            onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
-            onGoGlobe={() => selectTab('globe')}
-          />
+          <Suspense
+            fallback={
+              <div
+                className="mx-auto max-w-[1440px] px-4 py-16 text-center text-sm"
+                style={{ color: 'var(--fg-muted)' }}
+              >
+                {locale === 'zh' ? '正在加载模块…' : 'Loading view…'}
+              </div>
+            }
+          >
+            {activeTab === 'directory' ? (
+              <DirectoryView
+                snapshot={snapshot}
+                locale={locale}
+                channel={channel}
+                genre={genre}
+                countryFilter={dirCountry}
+                savedSet={savedSet}
+                tagsPayload={tagsPayload}
+                onChangeChannel={setChannel}
+                onChangeGenre={setGenre}
+                onChangeCountry={setDirCountry}
+                onToggleSave={handleToggleSave}
+                onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
+                onSelectTag={(tag) => openSearch('', tag)}
+              />
+            ) : activeTab === 'teardowns' ? (
+              <TeardownsView
+                items={teardownsIndex}
+                loadingIndex={teardownsLoading}
+                activeSlug={activeTeardownSlug}
+                snapshot={snapshot}
+                locale={locale}
+                tagsPayload={tagsPayload}
+                onSelectSlug={(slug) => openTeardown(slug)}
+                onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
+              />
+            ) : activeTab === 'search' ? (
+              <SearchView
+                key={`search-${searchNonce}`}
+                snapshot={snapshot}
+                locale={locale}
+                initialQuery={searchQuery}
+                initialTag={searchTag}
+                onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
+                onPickCountry={(cc) => {
+                  setSelectedCountry(cc);
+                  selectTab('globe');
+                }}
+                onOpenTeardown={(slug) => openTeardown(slug)}
+                onGoGlobe={() => selectTab('globe')}
+              />
+            ) : activeTab === 'submit' ? (
+              <SubmitPage locale={locale} onBack={() => selectTab('globe')} />
+            ) : (
+              <SavedView
+                snapshot={snapshot}
+                savedIds={savedIds}
+                savedMetaMap={savedMetaMap}
+                tagsPayload={tagsPayload}
+                locale={locale}
+                onToggleSave={handleToggleSave}
+                onClearSaved={clearSaved}
+                onSelectApp={(app, cc) => setDetailApp({ app, countryKey: cc })}
+                onGoGlobe={() => selectTab('globe')}
+              />
+            )}
+          </Suspense>
         )}
       </main>
 

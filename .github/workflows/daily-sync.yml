@@ -57,7 +57,7 @@ jobs:
         run: |
           if [ -n "$(git status --porcelain public/data/)" ]; then
             git config user.name "paidapphunt-bot"
-            git config user.email "bot@paidapphunt.icu"
+            git config user.email "bot@paidapphunt.com"
             git add public/data/
             git commit -m "data: daily global App Store sync ($(date -u +%Y-%m-%d))"
             git pull --rebase origin main

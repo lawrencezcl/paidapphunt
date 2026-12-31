@@ -66,3 +66,25 @@ Each run ships 1–2 small, verified improvements, logs exact checks, and queues
   1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
   2. Inspect `/api/analytics/overview` search telemetry as organic traffic grows, and verify whether `build-daily-report.mjs` / `daily-sync` should also commit `content/daily/<date>.md` or keep CI-only generation.
   3. Audit `llms-full.txt` byte budget and `dist/` asset bundle splitting (`index.js` ~585 kB Vite chunk warning) if needed.
+
+---
+
+## 2026-12-31 02:39 UTC / 2026-12-31 10:39 CST (Cycle 4, synced to `74f1224`)
+- **Live health probe (`https://paidapphunt.com/`)**:
+  - `/` `200` (`7,376 B`), `/rankings/` `200` (`45,459 B`), `/daily/` `200` (`28,295 B`), `/ppp/` `200` (`196,765 B`), `/paywall/` `200` (`178,936 B`)
+  - `/alternatives/camscanner/` `200` (`23,084 B`), `/pricing-model/one-time-vs-subscription/finance/` `200` (`22,271 B`)
+  - `/rss/price-drops.xml` `200` (`2,937 B`), `/api/badge/904237743.svg` `200` (`1,203 B`), `/api/card/904237743.svg` `200` (`3,414 B`)
+  - `/sitemap.xml` `200` (`194,232 B`), `/llms-full.txt` `200` (`16,970 B` <= `102,400 B`)
+  - `http://paidapphunt.com/` -> `301 https://paidapphunt.com/`; `Content-Security-Policy-Report-Only` active on `/` and `/paywall/`.
+- **Fixed (2 items)**:
+  1. `.github/workflows/daily-sync.yml`: Replaced the remaining `.icu` email regression (`git config user.email "bot@paidapphunt.icu"`) with `bot@paidapphunt.com`.
+  2. `src/App.tsx`: Added `React.lazy` + `Suspense` route-level code splitting for secondary views (`DirectoryView`, `TeardownsView`, `SearchView`, `SavedView`, `SubmitPage`), cutting the initial `index` JS bundle from `585.55 kB` (`184.77 kB` gzip) to `455.00 kB` (`148.84 kB` gzip) and eliminating Vite's `> 500 kB` chunk warning.
+- **Verification**:
+  - `npm run lint`: `tsc --noEmit` exited 0.
+  - `npm test`: `43/43` passed (`0` failed, `0` skipped).
+  - `npm run build`: exited 0 (`vite build` zero chunk-size warnings; `vs={total:18, indexable:14, noindex:4}`, `sitemap totalUrls=1106`, `llms-full.txt=16970 bytes`).
+  - Hygiene: `0` `paidapphunt.icu` occurrences across `.github/`, `scripts/`, `src/`, `public/`, `functions/`, `index.html`, `docs/`; `dist/sitemap.xml` `1,106` unique `<loc>` (`0` `/market/`, `0` `/tag/genre-`).
+- **Next queued items**:
+  1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
+  2. Inspect `/api/analytics/overview` search telemetry as organic traffic grows, and wrap angle-bracket placeholders in `scripts/build-daily-report.mjs` (`<国家代码>` / `<分类 slug>`) in backticks so `fulltext-index.json` plain-text extraction never strips them.
+  3. Monitor daily sync (`02:00 UTC`) and `llms-full.txt` byte budget (<= `102,400 B`).
