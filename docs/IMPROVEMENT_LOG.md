@@ -132,3 +132,24 @@ Each run ships 1–2 small, verified improvements, logs exact checks, and queues
   1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
   2. Review `/api/analytics/overview` search telemetry as organic queries accumulate and evaluate additional Thin-Content-passing `/alternatives/*` pages if high-demand topics emerge.
   3. Monitor `fulltext-index.json` size (`5.71 MB` raw / `2.17 MB` gzip at 197 docs) as daily teardowns scale.
+
+---
+
+## 2026-12-31 20:40 UTC / 2027-01-01 04:40 CST (Cycle 7, synced to `e4b4399`)
+- **Live health probe (`https://paidapphunt.com/`)**:
+  - `/` `200` (`7,300 B`), `/rankings/` `200` (`45,460 B`), `/daily/` `200` (`28,990 B`), `/ppp/` `200` (`196,811 B`), `/paywall/` `200` (`189,926 B`)
+  - `/rss/price-drops.xml` `200` (`6,990 B`), `/api/badge/904237743.svg` `200` (`1,203 B`), `/api/card/904237743.svg` `200` (`3,414 B`)
+  - `/sitemap.xml` `200` (`197,119 B`), `/llms-full.txt` `200` (`20,385 B` <= `102,400 B`), `/llms.txt` `200` (`12,409 B`)
+  - `http://paidapphunt.com/` -> `301 https://paidapphunt.com/`; `Content-Security-Policy-Report-Only` active.
+- **Fixed (2 items)**:
+  1. `public/brand/embed-badge.html`: Added missing `<link rel="canonical" href="https://paidapphunt.com/brand/embed-badge.html" />` and `GTM-5WTTQ959` head snippet (bringing all `1,130` dist HTML pages to `100%` canonical + GTM coverage), plus URL protocol validation and HTML attribute escaping (`escAttr`) on `linkUrl` in `htmlSnippet()` to prevent preview `innerHTML` attribute injection.
+  2. `scripts/build-growth.mjs`: Added URL query-parameter sync (`?wall=&trial=&anchor=&cat=`) to `/paywall/` via `applyParamsFromUrl` + `history.replaceState` so filtered Paywall views are directly shareable and bookmarkable.
+- **Verification**:
+  - `npm run lint`: `tsc --noEmit` exited 0.
+  - `npm test`: `43/43` passed (`0` failed, `0` skipped).
+  - `npm run build`: exited 0 (`vs={total:18, indexable:14, noindex:4}`, `paywall=190`, `llms-full.txt=20385 B`, `sitemap totalUrls=1122`).
+  - Full `dist/` audit across `1,130` HTML files: `0` invalid JSON-LD blocks, `0` missing canonicals on indexable pages, `0` duplicate canonicals, `0` pages missing `GTM-5WTTQ959`; `dist/sitemap.xml` `1,122` unique `<loc>` (`0` `/market/`, `0` `/tag/genre-`).
+- **Next queued items**:
+  1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
+  2. Review `/api/analytics/overview` search telemetry as organic queries accumulate and check whether `embed-badge.html` should drop or clarify its `Copy iframe embed` button (since `public/_headers` sends `X-Frame-Options: DENY` / `frame-ancestors 'none'` globally).
+  3. Monitor `02:00 UTC` daily sync and `fulltext-index.json` payload size (`5.71 MB` raw / `2.17 MB` gzip).

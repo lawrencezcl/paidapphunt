@@ -6,6 +6,14 @@
 <meta name="robots" content="index,follow" />
 <title>As featured on PaidAppHunt — Embed Badge</title>
 <meta name="description" content="Grab the free 'As featured on PaidAppHunt' badge. Copy the HTML snippet and embed it on your launch page, footer, or press kit to link back to your listing." />
+<link rel="canonical" href="https://paidapphunt.com/brand/embed-badge.html" />
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-5WTTQ959');</script>
+<!-- End Google Tag Manager -->
 <style>
   :root {
     --bg: #0b0e14;
@@ -142,8 +150,14 @@
       + '</svg>';
   }
 
+  function escAttr(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c];
+    });
+  }
+
   function htmlSnippet() {
-    return '<a href="' + linkUrl + '" target="_blank" rel="noopener">' + badgeSvg() + '</a>';
+    return '<a href="' + escAttr(linkUrl) + '" target="_blank" rel="noopener">' + badgeSvg() + '</a>';
   }
 
   function iframeSnippetFor() {
@@ -158,7 +172,12 @@
 
   function apply() {
     var v = document.getElementById('linkUrl').value.trim();
-    if (/^https?:\/\/.+/i.test(v)) linkUrl = v;
+    try {
+      var parsed = new URL(v);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        linkUrl = parsed.href;
+      }
+    } catch (e) {}
     render();
   }
 
