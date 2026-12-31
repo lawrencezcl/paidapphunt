@@ -88,3 +88,25 @@ Each run ships 1–2 small, verified improvements, logs exact checks, and queues
   1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
   2. Inspect `/api/analytics/overview` search telemetry as organic traffic grows, and wrap angle-bracket placeholders in `scripts/build-daily-report.mjs` (`<国家代码>` / `<分类 slug>`) in backticks so `fulltext-index.json` plain-text extraction never strips them.
   3. Monitor daily sync (`02:00 UTC`) and `llms-full.txt` byte budget (<= `102,400 B`).
+
+---
+
+## 2026-12-31 08:39 UTC / 2026-12-31 16:39 CST (Cycle 5, synced to `22c2477`)
+- **Live health probe (`https://paidapphunt.com/`)**:
+  - `/` `200` (`7,300 B`), `/rankings/` `200` (`45,459 B`), `/daily/` `200` (`28,295 B`), `/ppp/` `200` (`196,765 B`), `/paywall/` `200` (`189,922 B`)
+  - `/rss/price-drops.xml` `200` (`2,937 B`), `/api/badge/904237743.svg` `200` (`1,203 B`), `/api/card/904237743.svg` `200` (`3,414 B`)
+  - `/sitemap.xml` `200` (`196,946 B`), `/llms-full.txt` `200` (`16,970 B` <= `102,400 B`)
+  - `http://paidapphunt.com/` -> `301 https://paidapphunt.com/`; `Content-Security-Policy-Report-Only` active.
+  - Note: Pulled `22c2477` (+15 new teardowns, bringing total teardowns to `190`, `paywall=190`, `sitemap=1,121` URLs); verified `0` broken internal links across all `1,129` `dist/**/*.html` files and `0` `.icu` hits.
+- **Fixed (2 items)**:
+  1. `scripts/build-daily-report.mjs` & `scripts/build-tags.mjs`: Wrapped `/rankings/<国家代码>/`, `/rankings/<国家代码>/<分类 slug>/`, and `/search` in backticks for future daily reports, and narrowed `cleanInlineMarkdown` HTML-tag stripping to ASCII tag names (`<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^>]*)?>`) so non-ASCII angle-bracket placeholders across all 6 existing daily reports remain intact in `public/data/fulltext-index.json` (eliminating `/rankings/ /` artifacts).
+  2. `src/components/SearchView.tsx`: Upgraded the zero-result empty state with a one-click `resetFilters` button, quick-pick topic/market chips (`买断制`/`Paid Upfront`, `笔记手账`/`Notes`, `离线隐私`/`Offline`, `日本榜`/`Japan`), and direct links to `/paywall/`, `/ppp/`, and `/rankings/`.
+- **Verification**:
+  - `npm run lint`: `tsc --noEmit` exited 0.
+  - `npm test`: `43/43` passed (`0` failed, `0` skipped).
+  - `npm run build`: exited 0 (`teardowns=190`, `fulltext=196 docs`, `vite` entry `455.00 kB`, `vs={total:18, indexable:14, noindex:4}`, `paywall=190`, `llms-full.txt=16970 B`, `llms.txt=78264 B`, `sitemap totalUrls=1121`).
+  - Verified `public/data/fulltext-index.json` (`daily-2026-12-30` tail) retains `/rankings/<国家代码>/` and `/rankings/<国家代码>/<分类 slug>/` cleanly; `dist/sitemap.xml` `1,121` unique `<loc>` (`0` `/market/`, `0` `/tag/genre-`).
+- **Next queued items**:
+  1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
+  2. Cap or summarize the teardown list in `dist/llms.txt` (`78,264 B` at 190 teardowns, approaching `100 KB` as 15 teardowns/day are added) while pointing crawlers to `/teardown/` and `/llms-full.txt`.
+  3. Inspect `/api/analytics/overview` search telemetry as organic queries accumulate and monitor `02:00 UTC` daily sync.

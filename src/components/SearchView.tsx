@@ -118,6 +118,10 @@ const TEXT = {
     tagsHeading: '按标签筛选（多选取交集）',
     wordsUnit: '字',
     bestRankPrefix: '最高 #',
+    quickSuggestLabel: '试试热门主题或直达静态索引：',
+    paywallLink: 'Paywall 索引',
+    pppLink: 'PPP 定价器',
+    rankingsLink: 'Top 500 榜单',
   },
   en: {
     title: 'Search & Tag Explorer',
@@ -166,6 +170,10 @@ const TEXT = {
     tagsHeading: 'Filter by tags (AND logic)',
     wordsUnit: 'w',
     bestRankPrefix: 'Best #',
+    quickSuggestLabel: 'Try a popular topic or jump to a static hub:',
+    paywallLink: 'Paywall Index',
+    pppLink: 'PPP Calculator',
+    rankingsLink: 'Top 500 Rankings',
   },
 } as const;
 
@@ -847,8 +855,54 @@ export function SearchView({
           style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
         >
           {visibleApps.length === 0 ? (
-            <div className="px-6 py-14 text-center text-sm" style={{ color: 'var(--fg-muted)' }}>
-              {showFulltext && fulltextResult && fulltextResult.hits.length > 0 ? t.emptyAppsOnly : t.empty}
+            <div className="px-6 py-12 text-center text-sm space-y-4" style={{ color: 'var(--fg-muted)' }}>
+              <p>{showFulltext && fulltextResult && fulltextResult.hits.length > 0 ? t.emptyAppsOnly : t.empty}</p>
+              <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+                {(hasQuery || hasFilters) && (
+                  <button
+                    type="button"
+                    onClick={resetAll}
+                    className="rounded-lg px-3 py-1.5 font-semibold cursor-pointer"
+                    style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+                  >
+                    {t.resetFilters}
+                  </button>
+                )}
+                {[
+                  { q: locale === 'zh' ? '买断' : 'buyout', label: locale === 'zh' ? '买断制' : 'Paid Upfront' },
+                  { q: locale === 'zh' ? '笔记' : 'notes', label: locale === 'zh' ? '笔记手账' : 'Notes' },
+                  { q: locale === 'zh' ? '离线' : 'offline', label: locale === 'zh' ? '离线隐私' : 'Offline' },
+                  { q: locale === 'zh' ? '日本' : 'Japan', label: locale === 'zh' ? '日本榜' : 'Japan' },
+                ].map((item) => (
+                  <button
+                    key={item.q}
+                    type="button"
+                    onClick={() => {
+                      setActiveTags([]);
+                      setPriceBand('all');
+                      setRatingFilter('all');
+                      setQuery(item.q);
+                      setVisibleCount(PAGE_SIZE);
+                    }}
+                    className="rounded-full border px-3 py-1 font-medium cursor-pointer transition-colors hover:opacity-85"
+                    style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)', color: 'var(--fg)' }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs">
+                <span>{t.quickSuggestLabel}</span>
+                <a href="/paywall/" className="underline hover:opacity-80" style={{ color: 'var(--accent)' }}>
+                  {t.paywallLink}
+                </a>
+                <a href="/ppp/" className="underline hover:opacity-80" style={{ color: 'var(--cool)' }}>
+                  {t.pppLink}
+                </a>
+                <a href="/rankings/" className="underline hover:opacity-80" style={{ color: 'var(--fg)' }}>
+                  {t.rankingsLink}
+                </a>
+              </div>
             </div>
           ) : (
             <>

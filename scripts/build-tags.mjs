@@ -513,7 +513,7 @@ function cleanInlineMarkdown(s) {
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/__([^_]+)__/g, '$1')
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1$2')
-    .replace(/<[^>]+>/g, ' ')
+    .replace(/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^>]*)?>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
