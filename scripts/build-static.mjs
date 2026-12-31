@@ -3389,19 +3389,24 @@ ${llmsAppList}
 `;
 fs.writeFileSync(path.join(DIST_DIR, 'llms.txt'), llmdTxt, 'utf8');
 
-// --- teardown section (appended): llms.txt board listing ---
+// --- teardown section (appended): llms.txt board listing (bounded concise summary) ---
+const LLMS_TXT_TEARDOWN_LIMIT = 25;
+const LLMS_TXT_DAILY_LIMIT = 10;
 if (teardownDocs.length > 0) {
+  const recentTeardowns = teardownDocs.slice(0, LLMS_TXT_TEARDOWN_LIMIT);
   const llmsTeardownSection = `
 
-## 深度拆解板块（Teardowns — 简体中文长文）
+## 深度拆解板块（Teardowns — 简体中文长文，共 ${teardownDocs.length} 篇）
 
 - 「付费 App 深度拆解」是面向独立开发者与个人站长的简体中文长文研究板块，逐个拆解付费 App 的定价策略、跨市场足迹、产品护城河与可复制经验；数据交叉引用本站 40 国付费榜快照与 App 档案页。
-- 板块首页（CollectionPage + ItemList JSON-LD，纯静态 HTML）：https://paidapphunt.com/teardown/
-- 文章页（Article JSON-LD，含 wordCount / datePublished / 所拆解 App 的 SoftwareApplication）：https://paidapphunt.com/teardown/<slug>/
-${teardownDocs
+- 板块首页（CollectionPage + ItemList JSON-LD，纯静态 HTML，收录全部 ${teardownDocs.length} 篇）：https://paidapphunt.com/teardown/
+- Paywall 轻索引（4 维筛选）：https://paidapphunt.com/paywall/
+- 完整机器可读参照表（<=100 KB）：https://paidapphunt.com/llms-full.txt
+- 最近 ${recentTeardowns.length} 篇拆解（全部列表见 /teardown/ 与 /sitemap.xml）：
+${recentTeardowns
   .map(
     (doc) =>
-      `- ${doc.title}（拆解对象：${doc.appName} · ${doc.developer} · ${doc.genreLabel}）：https://paidapphunt.com/teardown/${doc.slug}/ — 约 ${doc.wordCount} 字，${doc.date} 发布`,
+      `- ${doc.appName}（${doc.developer} · ${doc.genreLabel} · ${doc.date}）：https://paidapphunt.com/teardown/${doc.slug}/`,
   )
   .join('\n')}
 `;
@@ -3410,14 +3415,17 @@ ${teardownDocs
 
 // --- daily ranking reports section (appended): llms.txt daily listing ---
 if (dailyReports.length > 0) {
+  const recentDailies = dailyReports.slice(0, LLMS_TXT_DAILY_LIMIT);
   const llmsDailySection = `
 
-## 每日榜单日报板块（Daily Ranking Reports — 简体中文）
+## 每日榜单日报板块（Daily Ranking Reports — 简体中文，共 ${dailyReports.length} 期）
 
 - 每天一篇全球付费 App 榜单日报：基于 40 个国家/地区 Apple App Store Top Paid 500（官方精确头部 + ≈ 校准推演尾部）与 14 个分类榜，拆解当日名次异动、跨市场上升榜、新上榜、跌幅榜、分类轮动、价格带与区域对比，并给出下一交易日观察名单。
 - 榜单总览（40 国整体 + 560 个分类 Top 500 静态页）：https://paidapphunt.com/rankings/
 - 日报板块首页（CollectionPage + ItemList JSON-LD）：https://paidapphunt.com/daily/
-${dailyReports
+- 全局 PPP 定价生成器 & 分位数基准：https://paidapphunt.com/ppp/ · https://paidapphunt.com/pricing-benchmarks/
+- 最近 ${recentDailies.length} 期日报（全部归档见 /daily/）：
+${recentDailies
   .map(
     (doc) =>
       `- ${doc.title}：https://paidapphunt.com/daily/${doc.date}/ — 约 ${doc.wordCount} 字，数据快照 ${doc.dataDate}（基线 ${doc.prevDate || '上一交易日'}）`,

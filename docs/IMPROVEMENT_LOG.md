@@ -110,3 +110,25 @@ Each run ships 1–2 small, verified improvements, logs exact checks, and queues
   1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
   2. Cap or summarize the teardown list in `dist/llms.txt` (`78,264 B` at 190 teardowns, approaching `100 KB` as 15 teardowns/day are added) while pointing crawlers to `/teardown/` and `/llms-full.txt`.
   3. Inspect `/api/analytics/overview` search telemetry as organic queries accumulate and monitor `02:00 UTC` daily sync.
+
+---
+
+## 2026-12-31 14:39 UTC / 2026-12-31 22:39 CST (Cycle 6, synced to `a8dcc5e`)
+- **Live health probe (`https://paidapphunt.com/`)**:
+  - `/` `200` (`7,300 B`), `/rankings/` `200` (`45,459 B`), `/daily/` `200` (`28,295 B`), `/ppp/` `200` (`196,765 B`), `/paywall/` `200` (`189,922 B`)
+  - `/rss/price-drops.xml` `200` (`2,937 B`), `/api/badge/904237743.svg` `200` (`1,203 B`), `/api/card/904237743.svg` `200` (`3,414 B`)
+  - `/sitemap.xml` `200` (`196,946 B`), `/llms-full.txt` `200` (`16,970 B` <= `102,400 B`)
+  - `http://paidapphunt.com/` -> `301 https://paidapphunt.com/`; `Content-Security-Policy-Report-Only` active.
+  - Note: Pulled `a8dcc5e` (`2026-12-31` daily sync: `40` markets, `668/668` feeds OK, `11,411` unique apps, `paidAllStats` 40/40 >= 500 rows; `diff-summary` `priceDrops=11`, `priceRises=25`, `movers=40`; `1,130` HTML files with `0` broken internal links).
+- **Fixed (2 items)**:
+  1. `scripts/build-static.mjs`: Bounded `dist/llms.txt` to the 25 latest teardowns and 10 latest daily reports with explicit archive pointers (`/teardown/`, `/daily/`, `/paywall/`, `/ppp/`, `/llms-full.txt`), cutting `llms.txt` from `78,497 B` down to `12,409 B` so daily teardown growth never blows past LLM context limits.
+  2. `scripts/build-growth.mjs`: Enriched `dist/llms-full.txt` with all `14` Thin-Content-passing `/pricing-model/*` & `/alternatives/*` canonical URLs and the `15` latest deep teardowns (`20,385 B` <= `102,400 B`).
+- **Verification**:
+  - `npm run lint`: `tsc --noEmit` exited 0.
+  - `npm test`: `43/43` passed (`0` failed, `0` skipped).
+  - `npm run build`: exited 0 (`2026-12-31` rankings 40 markets / 286,520 rows, `daily-report` generated `2026-12-31.md`, `vs={total:18, indexable:14, noindex:4}`, `paywall=190`, `llms.txt=12409 B`, `llms-full.txt=20385 B`, `sitemap totalUrls=1122`).
+  - `dist/sitemap.xml` `1,122` unique `<loc>` (`0` `/market/`, `0` `/tag/genre-`).
+- **Next queued items**:
+  1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
+  2. Review `/api/analytics/overview` search telemetry as organic queries accumulate and evaluate additional Thin-Content-passing `/alternatives/*` pages if high-demand topics emerge.
+  3. Monitor `fulltext-index.json` size (`5.71 MB` raw / `2.17 MB` gzip at 197 docs) as daily teardowns scale.

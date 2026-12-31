@@ -2569,7 +2569,23 @@ const llmsCategoriesSection = [
   }),
 ].join('\n');
 
-let llmsFullText = `${llmsHeader}${llmsAppsSection}${llmsMarketsSection}${llmsCategoriesSection}\n`;
+const llmsVerifiedComparisons = [
+  '',
+  '## Verified Pricing Model & Alternatives Guides (Thin-Content Gate Passed)',
+  ...vsDirectory
+    .filter((d) => d.passed)
+    .map((d) => `- [${d.group}] ${d.title}: ${SITE_URL}${d.routePath}`),
+].join('\n');
+
+const llmsLatestTeardowns = [
+  '',
+  `## Latest Deep Teardowns (15 of ${teardownDocs.length}, full archive at ${SITE_URL}/teardown/)`,
+  ...teardownDocs.slice(0, 15).map(
+    (td) => `- ${td.appName} (${td.developer}, ${td.date}, ~${td.wordCount} chars): ${SITE_URL}/teardown/${td.slug}/`,
+  ),
+].join('\n');
+
+let llmsFullText = `${llmsHeader}${llmsAppsSection}${llmsMarketsSection}${llmsCategoriesSection}${llmsVerifiedComparisons}${llmsLatestTeardowns}\n`;
 if (Buffer.byteLength(llmsFullText, 'utf8') > MAX_LLMS_FULL_BYTES) {
   const lines = llmsFullText.split('\n');
   while (lines.length > 0 && Buffer.byteLength(lines.join('\n') + '\n', 'utf8') > MAX_LLMS_FULL_BYTES) {
