@@ -2223,8 +2223,7 @@ console.log(
         <h2>3. 隐私与退款规则</h2>
         <ul>
           <li><strong>本地收藏与偏好</strong>：你的收藏夹、异动快照、语言与深浅色主题仅保存在当前浏览器的 <code>localStorage</code> 中，免登录、不上传服务器。</li>
-          <li><strong>无隐形广告追踪</strong>：本站不加载第三方广告像素或跨站行为追踪脚本。</li>
-          <li><strong>匿名阅读与搜索统计</strong>：为改进内容选题与搜索体验，站点会记录匿名页面阅读（文章 slug、来源域名、国家代码）与搜索关键词。不保存原始 IP、User-Agent、Cookie 或任何可识别个人信息；访客去重仅用加盐 SHA-256 截断哈希，搜索词会归一化并脱敏邮箱与长数字，仅以聚合形式展示在<a href="/analytics/">阅读与搜索分析</a>页。</li>
+          <li><strong>访问与基础统计</strong>：自有阅读与搜索遥测不保存原始 IP、User-Agent、第一方跟踪 Cookie 或可识别个人信息；访客去重仅用加盐 SHA-256 截断哈希，搜索词会归一化并脱敏邮箱与长数字，仅以聚合形式展示在<a href="/analytics/">阅读与搜索分析</a>页。站点另接入 Google Tag Manager（<code>GTM-5WTTQ959</code>）用于基础流量统计。</li>
           <li><strong>周报邮箱</strong>：如你自愿提交周报订阅，邮箱仅用于发送每周《本周 3 个值得抄的付费 App 异动》，可随时退订或联系删除。</li>
           <li><strong>付费收录退款（如启用）</strong>：当前默认开放免费排队收录与邮件定制拆解咨询；若后续开启在线付费快速收录，未通过人工审核的申请将 100% 原路全额退款。</li>
         </ul>
@@ -2306,10 +2305,12 @@ ${pageFooter(dataDate, marketLinks)}`;
   .an-zero { color: var(--hot); font-weight: 600; }
 `;
 
+  const analyticsAppPageMap = JSON.stringify(Object.fromEntries(topAppIds.map((id) => [String(id), 1])));
   const analyticsJs = `
       (function(){
         var statusEl = document.getElementById('an-status');
         var emptyEl = document.getElementById('an-empty');
+        var APP_PAGES = ${analyticsAppPageMap};
         var days = 30;
         var KIND = { app: '应用', teardown: '拆解文章', tag: '标签', market: '国家市场' };
         function fmt(n){ return (Number(n) || 0).toLocaleString('en-US'); }
@@ -2379,7 +2380,12 @@ ${pageFooter(dataDate, marketLinks)}`;
                 var atr = document.createElement('tr');
                 atr.appendChild(makeTd(String(k + 1)));
                 var nameTd = document.createElement('td');
-                if (safeId(a.slug)) {
+                if (/^daily-\\d{4}-\\d{2}-\\d{2}$/.test(String(a.slug || ''))) {
+                  var dlink = document.createElement('a');
+                  dlink.href = '/daily/' + encodeURIComponent(String(a.slug).slice(6)) + '/';
+                  dlink.textContent = a.slug;
+                  nameTd.appendChild(dlink);
+                } else if (safeId(a.slug)) {
                   var link = document.createElement('a');
                   link.href = '/teardown/' + encodeURIComponent(a.slug) + '/';
                   link.textContent = a.slug;
@@ -2450,13 +2456,20 @@ ${pageFooter(dataDate, marketLinks)}`;
                 var targetTd = document.createElement('td');
                 var targetId = String(c.id || '');
                 var href = '';
-                if (c.kind === 'teardown' && safeId(targetId)) href = '/teardown/' + encodeURIComponent(targetId) + '/';
-                else if (c.kind === 'app' && /^[0-9]{4,15}$/.test(targetId)) href = '/app/' + targetId + '/';
+                var externalHref = '';
+                if (c.kind === 'teardown' && /^daily-\\d{4}-\\d{2}-\\d{2}$/.test(targetId)) href = '/daily/' + encodeURIComponent(targetId.slice(6)) + '/';
+                else if (c.kind === 'teardown' && safeId(targetId)) href = '/teardown/' + encodeURIComponent(targetId) + '/';
+                else if (c.kind === 'app' && /^[0-9]{4,15}$/.test(targetId)) {
+                  if (APP_PAGES[targetId]) href = '/app/' + targetId + '/';
+                  else externalHref = 'https://apps.apple.com/app/id' + targetId;
+                }
                 else if (c.kind === 'tag' && safeId(targetId)) href = '/search?tag=' + encodeURIComponent(targetId);
                 else if (c.kind === 'market' && /^[a-z]{2}$/.test(targetId)) href = '/rankings/' + targetId + '/';
-                if (href) {
+                if (href || externalHref) {
                   var tlink = document.createElement('a');
-                  tlink.href = href; tlink.textContent = targetId;
+                  tlink.href = href || externalHref;
+                  if (externalHref) { tlink.target = '_blank'; tlink.rel = 'noopener noreferrer'; }
+                  tlink.textContent = targetId;
                   targetTd.appendChild(tlink);
                 } else targetTd.textContent = targetId;
                 ctr.appendChild(targetTd);
@@ -2515,7 +2528,7 @@ ${pageFooter(dataDate, marketLinks)}`;
   const html = `${pageHead({ title, description, canonicalPath, jsonLd, lang: 'zh-CN' })}
     <style>${analyticsCss}</style>
       <h1>阅读量与搜索关键词分析</h1>
-      <p class="subtitle">拆解文章阅读量排行、每日趋势，以及全站搜索关键词 · 零结果词 · 点击率。全部为匿名聚合统计：不存原始 IP / UA，不设 Cookie，不加载第三方统计脚本。</p>
+      <p class="subtitle">拆解文章与每日榜单日报阅读量排行、每日趋势，以及全站搜索关键词 · 零结果词 · 点击率。自有阅读与搜索遥测采用匿名哈希聚合（不存原始 IP / UA，不设第一方跟踪 Cookie）；站点容器另通过 GTM（<code>GTM-5WTTQ959</code>）统计基础访问。</p>
       <p class="meta-line">数据快照：${escapeHtml(dataDate)} · 统计口径：UTC 自然日 · <a href="/teardown/">全部拆解</a> · <a href="/search">全站搜索</a> · <a href="/about/">隐私说明</a></p>
       <div class="an-toolbar" role="group" aria-label="统计窗口">
         <span>统计窗口：</span>

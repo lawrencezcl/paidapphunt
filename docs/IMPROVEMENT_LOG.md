@@ -196,3 +196,25 @@ Each run ships 1–2 small, verified improvements, logs exact checks, and queues
   1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
   2. Review `/api/analytics/overview` search telemetry as organic queries accumulate and evaluate `fulltext-index.json` growth (`6.16 MB` raw / `2.34 MB` gzip at 212 docs).
   3. Monitor `02:00 UTC` daily sync health and `llms-full.txt` byte budget (`20,612 B` / `102,400 B`).
+
+---
+
+## 2027-01-01 14:40 UTC / 2027-01-01 22:40 CST (Cycle 10, synced to `9f0c84d`)
+- **Live health probe (`https://paidapphunt.com/`)**:
+  - `/` `200` (`6,969 B`), `/rankings/` `200` (`45,460 B`), `/daily/` `200` (`28,990 B`), `/ppp/` `200` (`196,811 B`), `/paywall/` `200` (`202,476 B`)
+  - `/rss/price-drops.xml` `200` (`6,990 B`), `/api/badge/904237743.svg` `200` (`1,203 B`), `/api/card/904237743.svg` `200` (`3,414 B`)
+  - `/sitemap.xml` `200` (`199,933 B`), `/llms-full.txt` `200` (`20,612 B` <= `102,400 B`), `/app/904237743/` `200` (`31,945 B`)
+  - `http://paidapphunt.com/` -> `301 https://paidapphunt.com/`; `Content-Security-Policy-Report-Only` active.
+  - Note: Pulled `9f0c84d` (`2027-01-01` daily sync: `40` markets, `668/668` feeds OK, `11,342` unique apps, `paidAllStats` 40/40 >= 500 rows; `diff-summary` `priceDrops=13`, `priceRises=33`, `movers=40`). Confirmed live `/teardown/daily-2026-12-28/` returned `404` due to `/analytics/` linking `daily-YYYY-MM-DD` view slugs under `/teardown/`.
+- **Fixed (2 items)**:
+  1. `scripts/build-static.mjs`: Fixed `/analytics/` dashboard routing so `daily-YYYY-MM-DD` slugs (both in top-read articles and search click attribution) link to `/daily/YYYY-MM-DD/` instead of 404 `/teardown/daily-YYYY-MM-DD/`, and gated `c.kind === 'app'` links against `APP_PAGES` (top 200 static `/app/<id>/` pages), falling back to the App Store URL when an app has no static page.
+  2. `scripts/build-static.mjs`: Updated `/about/` and `/analytics/` privacy/telemetry descriptions to accurately disclose `GTM-5WTTQ959` alongside PaidAppHunt's own hashed cookie-free D1 telemetry (replacing outdated "no third-party analytics script" wording after `daf45d5`).
+- **Verification**:
+  - `npm run lint`: `tsc --noEmit` exited 0.
+  - `npm test`: `43/43` passed (`0` failed, `0` skipped).
+  - `npm run build`: exited 0 (`2027-01-01` rankings 40 markets / 286,040 rows, `daily-report` generated `2027-01-01.md`, `vs={total:18, indexable:14, noindex:4}`, `paywall=205`, `llms-full.txt=20664 B`, `sitemap totalUrls=1138`).
+  - Verified all 3 inline `<script>` blocks in `dist/analytics/index.html` parse cleanly via `vm.Script`; `dist/sitemap.xml` `1,138` unique `<loc>` (`0` `/market/`, `0` `/tag/genre-`).
+- **Next queued items**:
+  1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
+  2. Review `/api/analytics/overview` search telemetry as organic queries accumulate and evaluate `fulltext-index.json` growth (`6.20 MB` raw / `2.36 MB` gzip at 213 docs).
+  3. Monitor `02:00 UTC` daily sync health and `llms-full.txt` byte budget (`20,664 B` / `102,400 B`).
