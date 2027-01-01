@@ -225,6 +225,9 @@ export function SearchView({
   const searchIdRef = useRef<number | null>(null);
   const loggedQueryRef = useRef('');
 
+  const trimmedQuery = query.trim();
+  const hasQuery = trimmedQuery.length > 0;
+
   useEffect(() => {
     let active = true;
     loadSearchData().then((loaded) => {
@@ -235,7 +238,9 @@ export function SearchView({
     };
   }, []);
 
+  // Defer the multi-megabyte full-text body index until the visitor actually enters a text query.
   useEffect(() => {
+    if (!hasQuery || fulltext) return;
     let active = true;
     loadFulltextIndex().then((loaded) => {
       if (active) setFulltext(loaded);
@@ -243,7 +248,7 @@ export function SearchView({
     return () => {
       active = false;
     };
-  }, []);
+  }, [hasQuery, fulltext]);
 
   useEffect(() => {
     setQuery(initialQuery);
@@ -293,7 +298,7 @@ export function SearchView({
         ratingFilter,
         sort,
         countryLimit: 12,
-        teardownLimit: 8,
+        teardownLimit: activeTags.length > 0 || query.trim().length > 0 ? 20 : PASSIVE_PAGE_SIZE,
         tagLimit: 16,
       }),
     [snapshot, searchData, query, locale, activeTags, priceBand, ratingFilter, sort],
@@ -321,38 +326,35 @@ export function SearchView({
     [activeTags, articleTagUniverse],
   );
 
-  const trimmedQuery = query.trim();
-  const hasQuery = trimmedQuery.length > 0;
   const hasArticleFilter = activeArticleTags.length > 0;
   const hasFilters = activeTags.length > 0 || priceBand !== 'all' || ratingFilter !== 'all';
 
   const fulltextResult = useMemo(() => {
-    if (!fulltext) return null;
+    if (!fulltext || !hasQuery) return null;
     const ql = trimmedQuery.toLowerCase();
     const queryMatchedTagIds = new Set<string>();
-    if (ql) {
-      for (const tag of searchData?.tags?.tags ?? []) {
-        if (`${tag.id} ${tag.labelZh} ${tag.labelEn}`.toLowerCase().includes(ql)) {
-          queryMatchedTagIds.add(tag.id);
-        }
+    for (const tag of searchData?.tags?.tags ?? []) {
+      if (`${tag.id} ${tag.labelZh} ${tag.labelEn}`.toLowerCase().includes(ql)) {
+        queryMatchedTagIds.add(tag.id);
       }
     }
     return searchFulltext(fulltext, trimmedQuery, {
       tags: activeArticleTags,
       queryMatchedTagIds,
       sort: 'relevance',
-      limit: hasQuery || hasArticleFilter ? 20 : PASSIVE_PAGE_SIZE,
+      limit: 20,
     });
-  }, [fulltext, trimmedQuery, hasQuery, hasArticleFilter, activeArticleTags, searchData]);
+  }, [fulltext, trimmedQuery, hasQuery, activeArticleTags, searchData]);
 
   const ftReady = Boolean(fulltextResult);
-  const showFulltext = ftReady && (hasQuery || hasArticleFilter || !hasFilters);
+  const showFulltext = ftReady;
   const showLegacyTeardowns =
-    !ftReady && results.teardowns.length > 0 && (hasQuery || !hasFilters);
+    !ftReady &&
+    (hasQuery ? results.teardowns.length > 0 : hasArticleFilter || !hasFilters);
 
   const totalResults =
     results.totalAppsMatched +
-    (fulltextResult ? fulltextResult.total : results.teardowns.length) +
+    (fulltextResult ? fulltextResult.total : showLegacyTeardowns ? results.totalTeardownsMatched : 0) +
     results.countries.length +
     results.tags.length;
 
@@ -772,43 +774,91 @@ export function SearchView({
         </section>
       )}
 
-      {/* Legacy teardown matches (only if the full-text index failed to load) */}
+      {/* Lightweight teardown matches (when no text query is entered or while full-text index loads) */}
       {showLegacyTeardowns && (
         <section className="space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--fg-muted)' }}>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold" style={{ color: 'var(--fg-muted)' }}>
             <BookOpen className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
             <span>{t.teardownsTitle}</span>
-            <span className="font-mono-num">({results.teardowns.length})</span>
+            <span className="font-mono-num">({results.totalTeardownsMatched})</span>
+            {activeArticleTags.map((tid) => {
+              const meta = tagById.get(tid);
+              const label = meta ? (locale === 'zh' ? meta.labelZh : meta.labelEn) : tid;
+              return (
+                <button
+                  key={tid}
+                  type="button"
+                  onClick={() => toggleTag(tid)}
+                  className="rounded-full px-2 py-0.5 text-[10px] font-semibold cursor-pointer"
+                  style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+                >
+                  {label} ×
+                </button>
+              );
+            })}
           </div>
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-            {results.teardowns.map(({ item }) => (
-              <button
-                key={item.slug}
-                type="button"
-                onClick={() => {
-                  trackClick('teardown', item.slug);
-                  onOpenTeardown(item.slug);
-                }}
-                className="flex flex-col gap-1.5 rounded-2xl border p-4 text-left cursor-pointer transition-colors hover:opacity-90"
-                style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
-              >
-                <div className="flex items-center justify-between gap-2 text-[11px]" style={{ color: 'var(--fg-muted)' }}>
-                  <span className="font-medium" style={{ color: 'var(--accent)' }}>
-                    {item.appName}
-                  </span>
-                  <span className="font-mono-num">
-                    {item.date} · {item.wordCount} {t.wordsUnit}
-                  </span>
-                </div>
-                <div className="text-sm font-semibold leading-snug" style={{ color: 'var(--fg)' }}>
-                  {item.title}
-                </div>
-                <p className="line-clamp-2 text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-                  {item.summary}
-                </p>
-              </button>
-            ))}
-          </div>
+          {results.teardowns.length === 0 ? (
+            <div
+              className="rounded-2xl border px-6 py-8 text-center text-xs"
+              style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)', color: 'var(--fg-muted)' }}
+            >
+              {t.fulltextEmpty}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              {results.teardowns.map(({ item }) => {
+                const rawTags = item.tags ?? searchData?.tags?.teardownTags?.[item.slug] ?? [];
+                const docTags = rawTags
+                  .map((tid) => tagById.get(tid))
+                  .filter((meta): meta is TagMeta => Boolean(meta))
+                  .sort((a, b) => (a.group === 'topic' ? -1 : 0) - (b.group === 'topic' ? -1 : 0));
+                return (
+                  <a
+                    key={item.slug}
+                    href={`/teardown/${item.slug}/`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      trackClick('teardown', item.slug);
+                      onOpenTeardown(item.slug);
+                    }}
+                    className="flex flex-col gap-2 rounded-2xl border p-4 text-left cursor-pointer transition-colors hover:bg-[var(--surface-muted)]"
+                    style={{ borderColor: 'var(--border)', background: 'var(--surface-solid)' }}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                      <span className="font-medium" style={{ color: 'var(--accent)' }}>
+                        {item.appName}
+                      </span>
+                      <span className="font-mono-num">
+                        {item.date} · {item.wordCount.toLocaleString()} {t.wordsUnit}
+                      </span>
+                    </div>
+                    <div className="text-sm font-semibold leading-snug" style={{ color: 'var(--fg)' }}>
+                      {item.title}
+                    </div>
+                    <p className="line-clamp-2 text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                      {item.summary}
+                    </p>
+                    {docTags.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {docTags.slice(0, 4).map((meta) => (
+                          <span
+                            key={meta.id}
+                            className="rounded-full px-2 py-0.5 text-[10px] font-medium"
+                            style={{
+                              background: 'color-mix(in srgb, var(--accent) 12%, transparent)',
+                              color: 'var(--accent)',
+                            }}
+                          >
+                            {locale === 'zh' ? meta.labelZh : meta.labelEn}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </a>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 

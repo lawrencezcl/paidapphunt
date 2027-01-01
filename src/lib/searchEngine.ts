@@ -102,6 +102,7 @@ export interface SearchResults {
   teardowns: TeardownHit[];
   apps: AppHit[];
   totalAppsMatched: number;
+  totalTeardownsMatched: number;
 }
 
 const CJK_RUN_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+/g;
@@ -131,9 +132,12 @@ export function loadSearchData(): Promise<SearchData> {
         tags && Array.isArray(tags.tags) && tags.appTags && typeof tags.appTags === 'object'
           ? tags
           : null;
-      const validTeardowns =
+      const validTeardowns: TeardownIndexItem[] =
         Array.isArray(teardowns) && teardowns.length > 0
-          ? teardowns
+          ? teardowns.map((t) => ({
+              ...t,
+              tags: t.tags ?? validTags?.teardownTags?.[t.slug],
+            }))
           : Array.isArray(searchIndex?.teardowns)
           ? searchIndex.teardowns.map((t) => ({
               slug: t.slug,
@@ -146,6 +150,7 @@ export function loadSearchData(): Promise<SearchData> {
               date: t.date,
               summary: t.summary,
               wordCount: t.wordCount,
+              tags: validTags?.teardownTags?.[t.slug],
             }))
           : [];
       const validIndex =
@@ -421,9 +426,25 @@ export function searchCatalog(
   const teardownHits: TeardownHit[] = [];
   const teardownByAppId = new Map<string, TeardownIndexItem>();
   const matchedTeardownByAppId = new Map<string, TeardownHit>();
+  const teardownTagsMap = data?.tags?.teardownTags ?? {};
+  const articleTagUniverse = new Set<string>();
+  if (data?.tags?.teardownInverted) {
+    for (const tid of Object.keys(data.tags.teardownInverted)) articleTagUniverse.add(tid);
+  }
+  for (const ids of Object.values(teardownTagsMap)) {
+    for (const tid of ids) articleTagUniverse.add(tid);
+  }
+  for (const item of teardownsList) {
+    for (const tid of item.tags ?? []) articleTagUniverse.add(tid);
+  }
+  const activeArticleTags = activeTags.filter((tid) => articleTagUniverse.has(tid));
 
   for (const item of teardownsList) {
     if (item.appId && !teardownByAppId.has(item.appId)) teardownByAppId.set(item.appId, item);
+    if (activeArticleTags.length > 0) {
+      const itemTags = item.tags ?? teardownTagsMap[item.slug] ?? [];
+      if (!activeArticleTags.every((tid) => itemTags.includes(tid))) continue;
+    }
     if (!q) {
       teardownHits.push({ item, score: 1 });
       continue;
@@ -579,11 +600,13 @@ export function searchCatalog(
   });
 
   const totalAppsMatched = matchedApps.length;
+  const totalTeardownsMatched = teardownHits.length;
   return {
     countries: countries.slice(0, opts.countryLimit ?? (q ? 8 : 6)),
     tags: tagHits.slice(0, opts.tagLimit ?? (q ? 10 : 12)),
     teardowns: teardownHits.slice(0, opts.teardownLimit ?? (q ? 6 : 4)),
     apps: opts.appLimit !== undefined ? matchedApps.slice(0, opts.appLimit) : matchedApps,
     totalAppsMatched,
+    totalTeardownsMatched,
   };
 }

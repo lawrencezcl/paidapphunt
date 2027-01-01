@@ -54,6 +54,15 @@ test('formatAppHeadlinePrice respects storefront URL currency', () => {
     }),
     '$24.99',
   );
+  assert.equal(
+    formatAppHeadlinePrice({
+      usFormattedPrice: '',
+      usPrice: 0,
+      storeUrl: 'https://apps.apple.com/us/app/id453571750',
+      hasLookup: false,
+    }),
+    '—',
+  );
 });
 
 test('ratingSourceLabel returns storefront code', () => {

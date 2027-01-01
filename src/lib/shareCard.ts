@@ -529,8 +529,10 @@ function defaultMonetizationBullets(
     bullets.push(
       `全球价格带 $${paidStats.minUsd.toFixed(2)} – $${paidStats.maxUsd.toFixed(2)}（均价 $${paidStats.avgUsd.toFixed(2)}），美区/基准定价 ${headlinePrice}。`,
     );
-  } else {
+  } else if (headlinePrice !== '—') {
     bullets.push(`基准定价 ${headlinePrice}，建议结合多国购买力差异设置本地化价格锚点。`);
+  } else {
+    bullets.push('当前暂未进入今日 Top 快照，暂无实时基准定价。');
   }
 
   if (paidStats.countryCount > 0) {
@@ -663,7 +665,12 @@ export async function renderAppMonetizationCard(
     const tileW = (leftW - 16) / 2;
     const tileH = 122;
     const kpis = [
-      { label: '美区 / 基准定价', value: headlinePrice, sub: `均价 $${paidStats.avgUsd.toFixed(2)}`, color: PALETTE.amber },
+      {
+        label: '美区 / 基准定价',
+        value: headlinePrice,
+        sub: paidStats.avgUsd > 0 ? `均价 $${paidStats.avgUsd.toFixed(2)}` : '暂无实时快照价',
+        color: PALETTE.amber,
+      },
       { label: '上榜国家 / 地区', value: `${paidStats.countryCount}`, sub: `共追踪 ${snapshot.countryCount} 国`, color: PALETTE.sky },
       {
         label: '最高榜单排名',
@@ -753,15 +760,21 @@ export async function renderAppMonetizationCard(
       ctx.stroke();
     }
 
-    ctx.font = `600 13px ${FONT_MONO}`;
-    ctx.fillStyle = PALETTE.emerald;
-    ctx.fillText(`LOW $${paidStats.minUsd.toFixed(2)}`, trackX, trackY + 24);
-    ctx.fillStyle = PALETTE.amber;
-    const highTxt = `HIGH $${paidStats.maxUsd.toFixed(2)}`;
-    ctx.fillText(highTxt, trackX + trackW - ctx.measureText(highTxt).width, trackY + 24);
-    ctx.fillStyle = PALETTE.sky;
-    const avgTxt = `AVG $${paidStats.avgUsd.toFixed(2)}`;
-    ctx.fillText(avgTxt, trackX + (trackW - ctx.measureText(avgTxt).width) / 2, trackY + 24);
+    if (paidStats.maxUsd > 0) {
+      ctx.font = `600 13px ${FONT_MONO}`;
+      ctx.fillStyle = PALETTE.emerald;
+      ctx.fillText(`LOW $${paidStats.minUsd.toFixed(2)}`, trackX, trackY + 24);
+      ctx.fillStyle = PALETTE.amber;
+      const highTxt = `HIGH $${paidStats.maxUsd.toFixed(2)}`;
+      ctx.fillText(highTxt, trackX + trackW - ctx.measureText(highTxt).width, trackY + 24);
+      ctx.fillStyle = PALETTE.sky;
+      const avgTxt = `AVG $${paidStats.avgUsd.toFixed(2)}`;
+      ctx.fillText(avgTxt, trackX + (trackW - ctx.measureText(avgTxt).width) / 2, trackY + 24);
+    } else {
+      ctx.font = `500 12px ${FONT_SANS}`;
+      ctx.fillStyle = PALETTE.muted;
+      ctx.fillText('暂无今日 Top 榜单跨国价格样本', trackX, trackY + 24);
+    }
   } else {
     // 4:5 vertical poster layout
     const cw = W - padX * 2;
@@ -801,7 +814,12 @@ export async function renderAppMonetizationCard(
     const tileH = 136;
     const kpiY = 364;
     const kpis = [
-      { label: '美区 / 基准定价', value: headlinePrice, sub: `全球均价 $${paidStats.avgUsd.toFixed(2)}`, color: PALETTE.amber },
+      {
+        label: '美区 / 基准定价',
+        value: headlinePrice,
+        sub: paidStats.avgUsd > 0 ? `全球均价 $${paidStats.avgUsd.toFixed(2)}` : '暂无实时快照价',
+        color: PALETTE.amber,
+      },
       { label: '上榜国家数', value: `${paidStats.countryCount}`, sub: `追踪 ${snapshot.countryCount} 个市场`, color: PALETTE.sky },
       {
         label: '最高排名',

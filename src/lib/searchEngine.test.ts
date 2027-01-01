@@ -171,6 +171,7 @@ const DATA: SearchData = {
       { id: 'proxy-vpn', labelZh: '代理与 VPN', labelEn: 'Proxy & VPN', group: 'feature', count: 2, indexable: true },
       { id: 'price-under-3', labelZh: '$3 以下', labelEn: 'Under $3', group: 'price', count: 2, indexable: true },
       { id: 'notes', labelZh: '笔记写作', labelEn: 'Notes', group: 'feature', count: 1, indexable: true },
+      { id: 'topic-buyout', labelZh: '买断制', labelEn: 'Buyout', group: 'topic', count: 0, articleCount: 1, indexable: false },
     ],
     appTags: {
       '101': ['proxy-vpn', 'price-under-3'],
@@ -183,6 +184,13 @@ const DATA: SearchData = {
       'proxy-vpn': ['101', '102', '103'],
       'price-under-3': ['101', '103'],
       notes: ['104'],
+    },
+    teardownTags: {
+      'shadowrocket-proxy-economics': ['proxy-vpn', 'topic-buyout'],
+    },
+    teardownInverted: {
+      'proxy-vpn': ['shadowrocket-proxy-economics'],
+      'topic-buyout': ['shadowrocket-proxy-economics'],
     },
   },
   teardowns: [
@@ -287,4 +295,29 @@ test('price bands and sorts work as expected', () => {
   const desc = searchCatalog(SNAPSHOT, DATA, { query: '', locale: 'en', sort: 'priceDesc' });
   assert.equal(desc.apps[0].app.id, '104');
   assert.equal(desc.apps[desc.apps.length - 1].app.id, '105');
+});
+
+test('teardown tag filtering respects article tags and ignores app-only tags', () => {
+  const byTopic = searchCatalog(SNAPSHOT, DATA, {
+    query: '',
+    locale: 'zh',
+    activeTags: ['topic-buyout', 'price-under-3'],
+  });
+  assert.equal(byTopic.totalTeardownsMatched, 1);
+  assert.equal(byTopic.teardowns[0].item.slug, 'shadowrocket-proxy-economics');
+
+  const unmatched = searchCatalog(SNAPSHOT, DATA, {
+    query: '',
+    locale: 'zh',
+    activeTags: ['notes'],
+  });
+  // `notes` does not exist in DATA.tags.teardownInverted so article filtering stays intact
+  assert.equal(unmatched.totalTeardownsMatched, 1);
+
+  const mismatchedArticleTag = searchCatalog(SNAPSHOT, DATA, {
+    query: '',
+    locale: 'zh',
+    activeTags: ['proxy-vpn', 'topic-buyout'],
+  });
+  assert.equal(mismatchedArticleTag.totalTeardownsMatched, 1);
 });

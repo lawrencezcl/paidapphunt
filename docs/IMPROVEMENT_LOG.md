@@ -218,3 +218,25 @@ Each run ships 1–2 small, verified improvements, logs exact checks, and queues
   1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
   2. Review `/api/analytics/overview` search telemetry as organic queries accumulate and evaluate `fulltext-index.json` growth (`6.20 MB` raw / `2.36 MB` gzip at 213 docs).
   3. Monitor `02:00 UTC` daily sync health and `llms-full.txt` byte budget (`20,664 B` / `102,400 B`).
+
+---
+
+## 2027-01-01 20:41 UTC / 2027-01-02 04:41 CST (Cycle 11, synced to `45cc1ed`)
+- **Live health probe (`https://paidapphunt.com/`)**:
+  - `/` `200` (`6,969 B`), `/rankings/` `200` (`45,459 B`), `/daily/` `200` (`29,684 B`), `/ppp/` `200` (`196,738 B`), `/paywall/` `200` (`202,521 B`), `/analytics/` `200` (`42,400 B`)
+  - `/rss/price-drops.xml` `200` (`8,141 B`), `/api/badge/904237743.svg` `200` (`1,203 B`), `/api/card/904237743.svg` `200` (`3,414 B`)
+  - `/sitemap.xml` `200` (`200,112 B`), `/llms-full.txt` `200` (`20,664 B` <= `102,400 B`)
+  - `http://paidapphunt.com/` -> `301 https://paidapphunt.com/`; `Content-Security-Policy-Report-Only` active.
+  - `/api/analytics/overview?days=30`: `views.total=47`, `views.uniqueVisitors=39`, `views.trackedArticles=37`; `search.total=6`, `search.uniqueQueries=4`, `search.zeroResultTotal=2` (`zzzzzz_not_exist`), `search.clicks=1` (`ctr=16.7%`).
+- **Fixed (2 items)**:
+  1. `src/components/TeardownsView.tsx` + `src/lib/shareCard.ts` (+ `src/lib/currency.test.ts`): Removed fabricated `$9.99` fallback pricing (`usPrice: 0, usFormattedPrice: ''`) in `buildFallbackAppMeta()` for teardowns absent from the current Top 500 snapshot (`mail-plus-for-outlook`, `sun-seeker`, `knots-3d`, `speedometer-55-pro-gps-kit`), and updated `shareCard.ts` monetization cards (`16:9` / `4:5` KPI tiles, summary bullets, and spread bar) to show `—` / `暂无实时快照价` / `暂无今日 Top 榜单跨国价格样本` instead of fabricated `$9.99` or `$0.00`.
+  2. `src/components/SearchView.tsx` + `src/lib/searchEngine.ts` (+ `src/lib/searchEngine.test.ts`): Deferred loading the `6.20 MB` (`2.36 MB` gzip) `/data/fulltext-index.json` payload on `/search` until a non-empty text query is entered (`hasQuery`), while adding `teardownTags` / `teardownInverted` AND-filtering and `totalTeardownsMatched` to `searchCatalog()` so `/search` landing and `?tag=...` browsing work immediately without downloading multi-megabyte article bodies.
+- **Verification**:
+  - `npm run lint`: `tsc --noEmit` exited 0.
+  - `npm test`: `44/44` passed (`0` failed, `0` skipped).
+  - `npm run build`: exited 0 (`2027-01-01` rankings 40 markets / 286,040 rows, `tags.json` 326.3 KB gz, `search-index.json` 587.5 KB gz, `fulltext-index.json` 2,301.4 KB gz at 213 docs, Vite entry `456.34 kB` / `149.32 kB` gz, `SearchView` `32.24 kB`, `TeardownsView` `58.89 kB`, `vs={total:18, indexable:14, noindex:4}`, `paywall=205`, `llms-full.txt=20664 B`, `sitemap totalUrls=1138`).
+  - `dist/` audit across `1,146` HTML files: `0` missing `GTM-5WTTQ959`, `0` `.icu` emails, `dist/sitemap.xml` `1,138` URLs (`0` `/market/`, `0` `/tag/genre-`).
+- **Next queued items**:
+  1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
+  2. Review `/api/analytics/overview` search telemetry as organic queries accumulate and consider compacting/splitting `fulltext-index.json` (`6,201,104 B` raw / `2,356,655 B` gzip at 213 docs) if corpus size doubles.
+  3. Monitor `02:00 UTC` daily sync health and `llms-full.txt` byte budget (`20,664 B` / `102,400 B`).
