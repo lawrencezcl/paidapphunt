@@ -1,5 +1,89 @@
 [
   {
+    "date": "2027-01-01",
+    "fetchedAt": "2027-01-01T09:23:46.525Z",
+    "durationMs": 420885,
+    "countryCount": 40,
+    "feedsOk": 668,
+    "feedsTotal": 668,
+    "categoryFeeds": 560,
+    "totalRows": 75679,
+    "uniqueApps": 11342,
+    "newEntries": 11412,
+    "rankMovers": 53987,
+    "hasBaseline": true,
+    "avgPaidUsd": 6.13,
+    "paidAllAvgRows": 500,
+    "paidAllGte500": 40,
+    "paidAllGte200": 40,
+    "amtCountries": 0,
+    "enrichmentStats": {
+      "totalUnique": 11342,
+      "attempted": 11342,
+      "valid": 9555,
+      "trueZero": 1787,
+      "missing": 0,
+      "regionalRecovered": 2256,
+      "cacheReused": 0
+    },
+    "topRisers": [
+      {
+        "id": "828392046",
+        "name": "Teach Your Monster to Read",
+        "countryCode": "ZA",
+        "chartKey": "paid:all",
+        "rank": 41,
+        "delta": 435,
+        "priceLabel": "R199.99"
+      },
+      {
+        "id": "1575364575",
+        "name": "Rassel - Pocket shaker",
+        "countryCode": "CO",
+        "chartKey": "paid:all",
+        "rank": 64,
+        "delta": 432,
+        "priceLabel": "$ 3.900,00"
+      },
+      {
+        "id": "650002881",
+        "name": "Meyer",
+        "countryCode": "DK",
+        "chartKey": "paid:all",
+        "rank": 38,
+        "delta": 428,
+        "priceLabel": "19,00 kr"
+      },
+      {
+        "id": "404990064",
+        "name": "SkyView®",
+        "countryCode": "AE",
+        "chartKey": "paid:all",
+        "rank": 72,
+        "delta": 428,
+        "priceLabel": "AED 12.99"
+      },
+      {
+        "id": "6777446739",
+        "name": "Curb: Feed Blocker For Safari",
+        "countryCode": "DK",
+        "chartKey": "paid:all",
+        "rank": 55,
+        "delta": 420,
+        "priceLabel": "39,00 kr"
+      },
+      {
+        "id": "6817070335",
+        "name": "Deck-Man: Cassette Player",
+        "countryCode": "AT",
+        "chartKey": "paid:all",
+        "rank": 35,
+        "delta": 413,
+        "priceLabel": "5,99 €"
+      }
+    ]
+  },
+  {
     "date": "2026-12-31",
     "fetchedAt": "2026-12-31T09:00:11.845Z",
     "durationMs": 431601,
