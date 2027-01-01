@@ -1794,7 +1794,7 @@ if (teardownDocs.length > 0) {
     </style>
       <h1>付费 App 深度拆解</h1>
       <p class="subtitle">面向独立开发者与个人站长的万字级付费 App 研究长文 — 定价策略 · 40 国市场足迹 · 产品护城河 · 可复制经验。</p>
-      <p class="meta-line">共 ${teardownDocs.length} 篇 · 数据底座：40 国 App Store Top Paid 每日快照</p>
+      <p class="meta-line">共 ${teardownDocs.length} 篇 · 数据底座：40 国 App Store Top Paid 每日快照 · <a href="/paywall/">按墙型/试用期/价格带筛选 Paywall →</a> · <a href="/search">全文检索 →</a> · <a href="/ppp/">PPP 定价器 →</a> · <a href="/vs/">对比与替代品 →</a></p>
 ${cards}
       <a class="cta" href="/">打开 40 国 3D 付费榜地球 →</a>
 ${pageFooter(dataDate, marketLinks)}`;

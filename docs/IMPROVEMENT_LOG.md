@@ -153,3 +153,25 @@ Each run ships 1–2 small, verified improvements, logs exact checks, and queues
   1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
   2. Review `/api/analytics/overview` search telemetry as organic queries accumulate and check whether `embed-badge.html` should drop or clarify its `Copy iframe embed` button (since `public/_headers` sends `X-Frame-Options: DENY` / `frame-ancestors 'none'` globally).
   3. Monitor `02:00 UTC` daily sync and `fulltext-index.json` payload size (`5.71 MB` raw / `2.17 MB` gzip).
+
+---
+
+## 2027-01-01 02:40 UTC / 2027-01-01 10:40 CST (Cycle 8, synced to `53fbc1c`)
+- **Live health probe (`https://paidapphunt.com/`)**:
+  - `/` `200` (`6,969 B`), `/rankings/` `200` (`45,460 B`), `/daily/` `200` (`28,990 B`), `/ppp/` `200` (`196,811 B`), `/paywall/` `200` (`202,476 B`)
+  - `/rss/price-drops.xml` `200` (`6,990 B`), `/api/badge/904237743.svg` `200` (`1,203 B`), `/api/card/904237743.svg` `200` (`3,414 B`)
+  - `/sitemap.xml` `200` (`199,933 B`), `/llms-full.txt` `200` (`20,612 B` <= `102,400 B`)
+  - `/brand/embed-badge.html` -> `308 /brand/embed-badge` -> `200` (`X-Frame-Options: DENY`, `Content-Security-Policy-Report-Only` active); `http://paidapphunt.com/` -> `301 https://paidapphunt.com/`.
+  - Note: Pulled `53fbc1c` (+15 new teardowns, bringing total teardowns to `205`, `0` frontmatter/word_count anomalies, `0` `.icu` hits).
+- **Fixed (2 items)**:
+  1. `public/brand/embed-badge.html` & `src/pages/SubmitPage.tsx`: Aligned canonical URL to extensionless `https://paidapphunt.com/brand/embed-badge` (matching Cloudflare Pages' `200` route instead of the `308`-redirecting `.html`), updated `SubmitPage` link to `/brand/embed-badge`, and replaced the non-functional `Copy iframe embed` button (blocked by global `X-Frame-Options: DENY` / `frame-ancestors 'none'`) with a zero-JS `Copy SVG` button + `/api/badge/<app_id>.svg` guidance.
+  2. `scripts/build-static.mjs`: Added a concise cross-navigation bar on `/teardown/index.html` (`205` articles) linking directly to `/paywall/`, `/search`, `/ppp/`, and `/vs/`.
+- **Verification**:
+  - `npm run lint`: `tsc --noEmit` exited 0.
+  - `npm test`: `43/43` passed (`0` failed, `0` skipped).
+  - `npm run build`: exited 0 (`teardowns=205`, `fulltext=212 docs`, `vs={total:18, indexable:14, noindex:4}`, `paywall=205`, `llms.txt=12504 B`, `llms-full.txt=20612 B`, `sitemap totalUrls=1137`).
+  - Full `dist/` audit across `1,145` HTML files: `0` JSON-LD errors, `0` missing/duplicate canonicals, `0` missing `GTM-5WTTQ959`, `0` broken internal links; `dist/sitemap.xml` `1,137` unique `<loc>` (`0` `/market/`, `0` `/tag/genre-`).
+- **Next queued items**:
+  1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
+  2. Review `/api/analytics/overview` search telemetry as organic queries accumulate and check `fulltext-index.json` growth (`6.16 MB` raw / `2.34 MB` gzip at 212 docs).
+  3. Monitor `02:00 UTC` daily sync health and `llms-full.txt` byte budget (`20,612 B` / `102,400 B`).

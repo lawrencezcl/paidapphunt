@@ -6,7 +6,7 @@
 <meta name="robots" content="index,follow" />
 <title>As featured on PaidAppHunt — Embed Badge</title>
 <meta name="description" content="Grab the free 'As featured on PaidAppHunt' badge. Copy the HTML snippet and embed it on your launch page, footer, or press kit to link back to your listing." />
-<link rel="canonical" href="https://paidapphunt.com/brand/embed-badge.html" />
+<link rel="canonical" href="https://paidapphunt.com/brand/embed-badge" />
 <!-- Google Tag Manager -->
 <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
 new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
@@ -121,10 +121,10 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     <pre id="snippetBox"></pre>
     <div class="row">
       <button type="button" id="copyHtml">Copy HTML</button>
-      <button type="button" class="ghost" id="copyIframe">Copy iframe embed</button>
+      <button type="button" class="ghost" id="copySvg">Copy SVG</button>
       <span class="status" id="copyStatus" role="status"></span>
     </div>
-    <p class="hint">The HTML snippet is a self-contained &lt;a&gt; + inline SVG — no JS, no tracking. The iframe version also works and auto-updates if the badge design changes.</p>
+    <p class="hint">The HTML snippet is a self-contained &lt;a&gt; + inline SVG — zero JS, zero tracking, and works everywhere without iframe restrictions. If your app has an App Store ID (e.g. <code>904237743</code>), you can also embed <code>https://paidapphunt.com/api/badge/&lt;app_id&gt;.svg</code> directly in Markdown or READMEs.</p>
   </section>
 
   <footer>
@@ -136,9 +136,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <script>
 (function () {
   var SITE = 'https://paidapphunt.com';
-  var BADGE_URL = SITE + '/brand/embed-badge.html';
   var linkUrl = SITE;
-  var iframeSnippet = '';
 
   function badgeSvg() {
     return '<svg xmlns="http://www.w3.org/2000/svg" width="214" height="44" viewBox="0 0 214 44" role="img" aria-label="As featured on PaidAppHunt">'
@@ -160,12 +158,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     return '<a href="' + escAttr(linkUrl) + '" target="_blank" rel="noopener">' + badgeSvg() + '</a>';
   }
 
-  function iframeSnippetFor() {
-    return '<iframe src="' + BADGE_URL + '" width="240" height="70" style="border:0;overflow:hidden" loading="lazy" title="As featured on PaidAppHunt"></iframe>';
-  }
-
   function render() {
-    iframeSnippet = iframeSnippetFor();
     document.getElementById('badgePreview').innerHTML = htmlSnippet();
     document.getElementById('snippetBox').textContent = htmlSnippet();
   }
@@ -213,8 +206,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   document.getElementById('copyHtml').addEventListener('click', function () {
     copy(htmlSnippet(), 'Copied HTML!');
   });
-  document.getElementById('copyIframe').addEventListener('click', function () {
-    copy(iframeSnippet, 'Copied iframe!');
+  document.getElementById('copySvg').addEventListener('click', function () {
+    copy(badgeSvg(), 'Copied SVG!');
   });
 
   render();

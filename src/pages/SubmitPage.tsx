@@ -843,7 +843,7 @@ export default function SubmitPage({ locale, onBack }: { locale: Locale; onBack:
               ? `商务 / 定制拆解咨询：${CONTACT_EMAIL}`
               : `Partnerships / custom inquiries: ${CONTACT_EMAIL}`}
           </span>
-          <a href="/brand/embed-badge.html" className="underline" style={{ color: 'var(--cool)' }}>
+          <a href="/brand/embed-badge" className="underline" style={{ color: 'var(--cool)' }}>
             {zh ? 'Embed Badge 指南' : 'Embed Badge Guide'}
           </a>
           <a href="/about/" className="underline" style={{ color: 'var(--cool)' }}>
