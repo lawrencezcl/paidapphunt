@@ -681,6 +681,24 @@ ${pageFooter(dataDate, marketLinks)}`;
   marketPagesWritten += 1;
 }
 
+const CATEGORY_GENRES_SSG = [
+  { id: '6007', slug: 'productivity', name: 'Productivity' },
+  { id: '6002', slug: 'utilities', name: 'Utilities' },
+  { id: '6008', slug: 'photo-video', name: 'Photo & Video' },
+  { id: '6013', slug: 'health-fitness', name: 'Health & Fitness' },
+  { id: '6000', slug: 'business', name: 'Business' },
+  { id: '6015', slug: 'finance', name: 'Finance' },
+  { id: '6011', slug: 'music', name: 'Music' },
+  { id: '6017', slug: 'education', name: 'Education' },
+  { id: '6014', slug: 'games', name: 'Games' },
+  { id: '6016', slug: 'entertainment', name: 'Entertainment' },
+  { id: '6012', slug: 'lifestyle', name: 'Lifestyle' },
+  { id: '6018', slug: 'books', name: 'Books' },
+  { id: '6005', slug: 'social-networking', name: 'Social Networking' },
+  { id: '6001', slug: 'weather', name: 'Weather' },
+];
+const CATEGORY_GENRE_BY_ID = new Map(CATEGORY_GENRES_SSG.map((g) => [g.id, g]));
+
 // ---------------------------------------------------------------------------
 // App pages: /app/<id>
 // ---------------------------------------------------------------------------
@@ -823,6 +841,8 @@ for (const appId of topAppIds) {
   };
 
   const iconImg = app.icon ? `<img src="${escapeHtml(app.icon)}" alt="${escapeHtml(app.name)} icon" />` : '';
+  const genreMeta = CATEGORY_GENRE_BY_ID.get(String(app.genreId || ''));
+  const pppPrice = Number(app.usPrice) > 0 ? Number(app.usPrice) : (minUsd ?? null);
 
   const html = `${pageHead({ title, description, canonicalPath, jsonLd })}
       <div class="hero">
@@ -835,6 +855,8 @@ for (const appId of topAppIds) {
       <div class="cta-row">
         <a class="cta" href="${escapeHtml(storeHref)}" target="_blank" rel="noopener noreferrer">Open in App Store ↗</a>
         ${td ? `<a class="cta secondary" href="/teardown/${td.slug}/">阅读约 ${Intl.NumberFormat('en').format(td.wordCount)} 字深度拆解 →</a>` : ''}
+        ${genreMeta && pppPrice && pppPrice > 0 ? `<a class="cta secondary" href="/ppp/${genreMeta.slug}/?price=${pppPrice.toFixed(2)}">40 国 PPP 定价模拟 →</a>` : ''}
+        ${genreMeta ? `<a class="cta secondary" href="/category/${genreMeta.slug}/">${escapeHtml(genreMeta.name)} Hub →</a>` : ''}
       </div>
 ${teardownCardHtml}
       <ul class="chips">
@@ -876,22 +898,6 @@ ${pageFooter(dataDate, marketLinks)}`;
 
 const SPA_MARKET_DEEPLINK = (cc) => `/rankings/${cc}/`;
 const CATEGORY_HUB_TOP_N = 50;
-const CATEGORY_GENRES_SSG = [
-  { id: '6007', slug: 'productivity', name: 'Productivity' },
-  { id: '6002', slug: 'utilities', name: 'Utilities' },
-  { id: '6008', slug: 'photo-video', name: 'Photo & Video' },
-  { id: '6013', slug: 'health-fitness', name: 'Health & Fitness' },
-  { id: '6000', slug: 'business', name: 'Business' },
-  { id: '6015', slug: 'finance', name: 'Finance' },
-  { id: '6011', slug: 'music', name: 'Music' },
-  { id: '6017', slug: 'education', name: 'Education' },
-  { id: '6014', slug: 'games', name: 'Games' },
-  { id: '6016', slug: 'entertainment', name: 'Entertainment' },
-  { id: '6012', slug: 'lifestyle', name: 'Lifestyle' },
-  { id: '6018', slug: 'books', name: 'Books' },
-  { id: '6005', slug: 'social-networking', name: 'Social Networking' },
-  { id: '6001', slug: 'weather', name: 'Weather' },
-];
 
 // ---------------------------------------------------------------------------
 // Category hub pages: /category/<slug>/

@@ -175,3 +175,24 @@ Each run ships 1–2 small, verified improvements, logs exact checks, and queues
   1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
   2. Review `/api/analytics/overview` search telemetry as organic queries accumulate and check `fulltext-index.json` growth (`6.16 MB` raw / `2.34 MB` gzip at 212 docs).
   3. Monitor `02:00 UTC` daily sync health and `llms-full.txt` byte budget (`20,612 B` / `102,400 B`).
+
+---
+
+## 2027-01-01 08:39 UTC / 2027-01-01 16:39 CST (Cycle 9, synced to `336f114`)
+- **Live health probe (`https://paidapphunt.com/`)**:
+  - `/` `200` (`6,969 B`), `/rankings/` `200` (`45,460 B`), `/daily/` `200` (`28,990 B`), `/ppp/` `200` (`196,811 B`), `/paywall/` `200` (`202,476 B`)
+  - `/rss/price-drops.xml` `200` (`6,990 B`), `/api/badge/904237743.svg` `200` (`1,203 B`), `/api/card/904237743.svg` `200` (`3,414 B`)
+  - `/sitemap.xml` `200` (`199,933 B`), `/llms-full.txt` `200` (`20,612 B` <= `102,400 B`), `/brand/embed-badge` `200` (`8,500 B`)
+  - `http://paidapphunt.com/` -> `301 https://paidapphunt.com/`; `Content-Security-Policy-Report-Only` active.
+- **Fixed (2 items)**:
+  1. `src/components/AppDetailDialog.tsx`: Added direct `40-Country PPP` deep link (`/ppp/<genre-slug>/?price=<usPrice>`) on the category Top 20 median comparison bar and `<CC> Top 500 →` link (`/rankings/<countryKey>/`) in the Country Footprint header so interactive modal users can jump straight into PPP pricing simulation and full Top 500 charts.
+  2. `scripts/build-static.mjs`: Added `40 国 PPP 定价模拟 →` (`/ppp/<genre-slug>/?price=<pppPrice>`) and `<Genre> Hub →` (`/category/<genre-slug>/`) CTA links across all `200` static `/app/<id>/` pages by sharing `CATEGORY_GENRE_BY_ID`.
+- **Verification**:
+  - `npm run lint`: `tsc --noEmit` exited 0.
+  - `npm test`: `43/43` passed (`0` failed, `0` skipped).
+  - `npm run build`: exited 0 (`vite` entry `455.86 kB`, `vs={total:18, indexable:14, noindex:4}`, `paywall=205`, `llms-full.txt=20612 B`, `sitemap totalUrls=1137`).
+  - Full `dist/` audit across `1,145` HTML files: `0` JSON-LD errors, `0` missing `GTM-5WTTQ959`, `0` broken internal links; `dist/app/904237743/index.html` includes `/ppp/productivity/?price=9.99` and `/category/productivity/`; `dist/sitemap.xml` `1,137` unique `<loc>` (`0` `/market/`, `0` `/tag/genre-`).
+- **Next queued items**:
+  1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
+  2. Review `/api/analytics/overview` search telemetry as organic queries accumulate and evaluate `fulltext-index.json` growth (`6.16 MB` raw / `2.34 MB` gzip at 212 docs).
+  3. Monitor `02:00 UTC` daily sync health and `llms-full.txt` byte budget (`20,612 B` / `102,400 B`).

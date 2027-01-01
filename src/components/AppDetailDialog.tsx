@@ -26,6 +26,22 @@ interface AppDetailDialogProps {
 
 type AppExtra = { s: string[]; desc: string };
 const detailsCache = new Map<string, AppExtra>();
+const GENRE_PPP_SLUG: Record<string, string> = {
+  '6007': 'productivity',
+  '6002': 'utilities',
+  '6008': 'photo-video',
+  '6013': 'health-fitness',
+  '6000': 'business',
+  '6015': 'finance',
+  '6011': 'music',
+  '6017': 'education',
+  '6014': 'games',
+  '6016': 'entertainment',
+  '6012': 'lifestyle',
+  '6018': 'books',
+  '6005': 'social-networking',
+  '6001': 'weather',
+};
 
 async function fetchLiveDetail(
   appId: string,
@@ -260,31 +276,42 @@ export function AppDetailDialog({
           {/* Category Top 20 Median Price Comparison (PAH-R10) */}
           {medianCmp && (
             <div
-              className="rounded-xl border px-3.5 py-2 text-xs font-mono-num"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs font-mono-num"
               style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)', color: 'var(--fg-muted)' }}
             >
-              {locale === 'zh' ? (
-                <>
-                  美区同品类 Top 20 中位价 <strong style={{ color: 'var(--fg)' }}>${medianCmp.medianUsd.toFixed(2)}</strong>
-                  ，此 App <strong style={{ color: 'var(--accent)' }}>${medianCmp.appUsd.toFixed(2)}</strong>（
-                  {medianCmp.diffPct === 0
-                    ? '与中位价持平'
-                    : medianCmp.diffPct > 0
-                      ? `高于中位 ${medianCmp.diffPct}%`
-                      : `低于中位 ${Math.abs(medianCmp.diffPct)}%`}
-                  ）
-                </>
-              ) : (
-                <>
-                  US category Top 20 median <strong style={{ color: 'var(--fg)' }}>${medianCmp.medianUsd.toFixed(2)}</strong>
-                  {' · '}this app <strong style={{ color: 'var(--accent)' }}>${medianCmp.appUsd.toFixed(2)}</strong> (
-                  {medianCmp.diffPct === 0
-                    ? 'at median'
-                    : medianCmp.diffPct > 0
-                      ? `+${medianCmp.diffPct}% vs median`
-                      : `${medianCmp.diffPct}% vs median`}
-                  )
-                </>
+              <span>
+                {locale === 'zh' ? (
+                  <>
+                    美区同品类 Top 20 中位价 <strong style={{ color: 'var(--fg)' }}>${medianCmp.medianUsd.toFixed(2)}</strong>
+                    ，此 App <strong style={{ color: 'var(--accent)' }}>${medianCmp.appUsd.toFixed(2)}</strong>（
+                    {medianCmp.diffPct === 0
+                      ? '与中位价持平'
+                      : medianCmp.diffPct > 0
+                        ? `高于中位 ${medianCmp.diffPct}%`
+                        : `低于中位 ${Math.abs(medianCmp.diffPct)}%`}
+                    ）
+                  </>
+                ) : (
+                  <>
+                    US category Top 20 median <strong style={{ color: 'var(--fg)' }}>${medianCmp.medianUsd.toFixed(2)}</strong>
+                    {' · '}this app <strong style={{ color: 'var(--accent)' }}>${medianCmp.appUsd.toFixed(2)}</strong> (
+                    {medianCmp.diffPct === 0
+                      ? 'at median'
+                      : medianCmp.diffPct > 0
+                        ? `+${medianCmp.diffPct}% vs median`
+                        : `${medianCmp.diffPct}% vs median`}
+                    )
+                  </>
+                )}
+              </span>
+              {GENRE_PPP_SLUG[app.genreId] && app.usPrice > 0 && (
+                <a
+                  href={`/ppp/${GENRE_PPP_SLUG[app.genreId]}/?price=${app.usPrice.toFixed(2)}`}
+                  className="font-sans font-semibold underline whitespace-nowrap hover:opacity-80"
+                  style={{ color: 'var(--cool)' }}
+                >
+                  {locale === 'zh' ? '40 国 PPP 模拟 →' : '40-Country PPP →'}
+                </a>
               )}
             </div>
           )}
@@ -397,11 +424,22 @@ export function AppDetailDialog({
 
           {/* Global Top-Chart Footprint (click to fly globe!) */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <h2 className="font-semibold" style={{ color: 'var(--fg)' }}>
                 {t.detailFootprint} ({bestByCountry.length}/{snapshot.countryCount})
               </h2>
-              <span style={{ color: 'var(--fg-muted)' }}>{t.detailFootprintHint}</span>
+              <div className="flex items-center gap-3">
+                <span style={{ color: 'var(--fg-muted)' }}>{t.detailFootprintHint}</span>
+                {contextEntry && (
+                  <a
+                    href={`/rankings/${contextEntry.countryKey}/`}
+                    className="font-medium underline whitespace-nowrap hover:opacity-80"
+                    style={{ color: 'var(--cool)' }}
+                  >
+                    {locale === 'zh' ? `${contextEntry.countryCode} Top 500 →` : `${contextEntry.countryCode} Top 500 →`}
+                  </a>
+                )}
+              </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {bestByCountry.map((entry) => (
