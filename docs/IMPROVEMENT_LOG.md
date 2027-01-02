@@ -263,3 +263,25 @@ Each run ships 1–2 small, verified improvements, logs exact checks, and queues
   1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
   2. Monitor `/api/analytics/overview` search telemetry as organic queries accumulate and watch `fulltext-index.json` growth (`6,692,773 B` raw at 228 docs) if corpus keeps scaling at +15 articles/day.
   3. Monitor `02:00 UTC` daily sync (`global-charts.json` still at `2027-01-01`; check next `2027-01-02` charts sync) and `llms-full.txt` byte budget (`20,508 B` / `102,400 B`).
+
+---
+
+## 2027-01-02 08:40 UTC / 2027-01-02 16:40 CST (Cycle 13, synced to `555d84b`)
+- **Live health probe (`https://paidapphunt.com/`)**:
+  - `/` `200` (`7,545 B`), `/rankings/` `200` (`45,459 B`), `/daily/` `200` (`29,684 B`), `/ppp/` `200` (`196,738 B`), `/paywall/` `200` (`213,597 B`), `/analytics/` `200` (`42,400 B`)
+  - `/rss/price-drops.xml` `200` (`8,141 B`), `/api/badge/904237743.svg` `200` (`1,203 B`), `/api/card/904237743.svg` `200` (`3,414 B`)
+  - `/sitemap.xml` `200` (`202,816 B`), `/llms-full.txt` `200` (`20,508 B` <= `102,400 B`)
+  - `http://paidapphunt.com/` -> `301 https://paidapphunt.com/`; `Content-Security-Policy-Report-Only` active.
+  - `/api/analytics/overview?days=30`: `views.total=52`, `views.uniqueVisitors=44`, `views.last24h=11`, `views.trackedArticles=38`; `search.total=6`, `search.uniqueQueries=4`, `search.zeroResultTotal=2`, `search.clicks=1` (`ctr=16.7%`).
+- **Fixed (2 items)**:
+  1. `scripts/build-static.mjs`: Restored missing `$` currency prefixes across `/rankings/<cc>/` meta descriptions, chart subtitles, and `#1` summaries (`≈$${avgUsd.toFixed(2)}` and ` ≈$${Number(rows[0][3]).toFixed(2)}`, eliminating `average price ≈6.85` / `Avg price ≈6.85` formatting omissions across all 40 country Top-500 pages).
+  2. `src/lib/searchEngine.ts` + `src/components/CommandPalette.tsx` + `src/components/SearchView.tsx` (+ `src/lib/searchEngine.test.ts`): Added shared `tagDisplayCount()` helper (`articleCount` for `topic` tags, `count` otherwise) so `⌘K` CommandPalette (`买断制`, `独立开发者`, etc.) displays actual teardown article counts (`195`, `62`, ...) instead of `0`, and uses real topic counts for `tagHits` tie-break sorting.
+- **Verification**:
+  - `npm run lint`: `tsc --noEmit` exited 0.
+  - `npm test`: `45/45` passed (`0` failed, `0` skipped).
+  - `npm run build`: exited 0 (`40` markets / `286,040` rows; `teardowns=220`, `fulltext=228` docs; Vite entry `456.41 kB` / `149.35 kB` gz; `SearchView` `32.17 kB`; `vs={total:18, indexable:14, noindex:4}`; `paywall=220`; `llms-full.txt=20508 B`; `sitemapUrls=1153`).
+  - Full `dist/` audit across `1,161` HTML files: `missingGtm=0`, `icuHits=0`, `rawGenreCells=0`, `jsonLdErrs=0`; `dist/rankings/us/index.html` bare `≈[0-9]` = `0`; `dist/sitemap.xml` `1,153` URLs (`0` `/market/`, `0` `/tag/genre-`).
+- **Next queued items**:
+  1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
+  2. Monitor `02:00 UTC` daily sync (`global-charts.json` still at `2027-01-01`; check next `2027-01-02` charts sync) and `/api/analytics/overview` search telemetry as organic queries accumulate.
+  3. Watch `fulltext-index.json` (`6,692,773 B` raw at 228 docs) and `llms-full.txt` byte budget (`20,508 B` / `102,400 B`).

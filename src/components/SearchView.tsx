@@ -13,6 +13,7 @@ import {
   loadFulltextIndex,
   loadSearchData,
   searchCatalog,
+  tagDisplayCount,
   type AppHit,
   type PriceBand,
   type RatingFilter,
@@ -272,7 +273,7 @@ export function SearchView({
     for (const g of GROUP_ORDER) buckets.set(g, []);
     for (const tag of tags) {
       if (tag.id === 'quality-pending') continue;
-      const chipCount = tag.group === 'topic' ? (tag.articleCount ?? 0) : tag.count;
+      const chipCount = tagDisplayCount(tag);
       if (chipCount <= 0) continue;
       const list = buckets.get(tag.group) ?? buckets.get('feature')!;
       list.push(tag);
@@ -643,8 +644,7 @@ export function SearchView({
                   <div className="flex flex-wrap gap-1.5">
                     {visibleTags.map((tag) => {
                       const active = activeTags.includes(tag.id);
-                      const isTopic = tag.group === 'topic';
-                      const chipCount = isTopic ? tag.articleCount ?? 0 : tag.count;
+                      const chipCount = tagDisplayCount(tag);
                       return (
                         <button
                           key={tag.id}

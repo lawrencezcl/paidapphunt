@@ -340,6 +340,10 @@ function allTokensMatch(hay: string, tokens: string[]): boolean {
   return tokens.every((tok) => tokenMatchesHaystack(hay, tok));
 }
 
+export function tagDisplayCount(tag: TagMeta): number {
+  return tag.group === 'topic' ? (tag.articleCount ?? tag.count) : tag.count;
+}
+
 export function searchCatalog(
   snapshot: GlobalSnapshot,
   data: Partial<SearchData> | null | undefined,
@@ -364,7 +368,7 @@ export function searchCatalog(
   for (const tag of tagsList) {
     tagById.set(tag.id, tag);
     if (!q) {
-      if (tag.indexable) tagHits.push({ tag, score: tag.count });
+      if (tag.indexable) tagHits.push({ tag, score: tagDisplayCount(tag) });
       continue;
     }
     const idL = tag.id.toLowerCase();
@@ -390,7 +394,7 @@ export function searchCatalog(
       matchedTagIds.set(tag.id, score);
     }
   }
-  tagHits.sort((a, b) => b.score - a.score || b.tag.count - a.tag.count);
+  tagHits.sort((a, b) => b.score - a.score || tagDisplayCount(b.tag) - tagDisplayCount(a.tag));
 
   const countries: CountryHit[] = [];
   const marketEntries = Object.entries(snapshot.markets);

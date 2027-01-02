@@ -2,7 +2,7 @@ import { ArrowRight, BookOpen, Search, Star, Tag, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatAppHeadlinePrice } from '../lib/currency';
 import { COPY } from '../lib/i18n';
-import { loadSearchData, searchCatalog, type SearchData } from '../lib/searchEngine';
+import { loadSearchData, searchCatalog, tagDisplayCount, type SearchData } from '../lib/searchEngine';
 import type { AppMeta, GlobalSnapshot, Locale } from '../types';
 import { AppIcon } from './AppIcon';
 
@@ -294,7 +294,7 @@ export function CommandPalette({
                       }}
                     >
                       <span>{label}</span>
-                      <span className="font-mono-num text-[10px] opacity-60">{tag.count}</span>
+                      <span className="font-mono-num text-[10px] opacity-60">{tagDisplayCount(tag)}</span>
                     </button>
                   );
                 })}

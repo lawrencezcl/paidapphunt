@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   classifyAppRating,
   searchCatalog,
+  tagDisplayCount,
   type SearchData,
 } from './searchEngine';
 import type { GlobalSnapshot } from '../types';
@@ -320,4 +321,14 @@ test('teardown tag filtering respects article tags and ignores app-only tags', (
     activeTags: ['proxy-vpn', 'topic-buyout'],
   });
   assert.equal(mismatchedArticleTag.totalTeardownsMatched, 1);
+});
+
+test('tagDisplayCount returns articleCount for topic tags and count otherwise', () => {
+  const topicRes = searchCatalog(SNAPSHOT, DATA, { query: '买断制', locale: 'zh' });
+  const topicTag = topicRes.tags.find((hit) => hit.tag.id === 'topic-buyout')?.tag;
+  assert.ok(topicTag);
+  assert.equal(tagDisplayCount(topicTag), 1);
+
+  const featureTag = DATA.tags!.tags.find((tag) => tag.id === 'proxy-vpn')!;
+  assert.equal(tagDisplayCount(featureTag), 2);
 });

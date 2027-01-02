@@ -2813,7 +2813,7 @@ ${pageFooter(dataDate, marketLinks)}`;
       const top10 = rows.slice(0, 10).map((r, i) => `${i + 1}. ${rkAppMeta(String(r[1])).name}`).join(' · ');
       const title = `${data.en} Top 500 Paid iPhone Apps (${dataDate}) · Full Chart · PaidAppHunt`;
       const description = clampText(
-        `The complete Top 500 paid App Store chart for ${data.en} on ${dataDate}: #1 ${top1.name}, ${rkNum(rows.length)} ranked apps, ${newCount} new entries, average price ≈${avgUsd.toFixed(2)}. Exact ranks 1–${official} + calibrated estimated tail. Daily deltas, local prices and ratings.`,
+        `The complete Top 500 paid App Store chart for ${data.en} on ${dataDate}: #1 ${top1.name}, ${rkNum(rows.length)} ranked apps, ${newCount} new entries, average price ≈$${avgUsd.toFixed(2)}. Exact ranks 1–${official} + calibrated estimated tail. Daily deltas, local prices and ratings.`,
         158,
       );
       const genreChips = RANKINGS_GENRES.map((g) => {
@@ -2866,11 +2866,11 @@ ${pageFooter(dataDate, marketLinks)}`;
       const html = `${pageHead({ title, description, canonicalPath, jsonLd, lang: 'en' })}
     <div class="rk-crumb"><a href="/rankings/">Top 500 Rankings</a> / ${escapeHtml(data.en)}</div>
     <h1>${escapeHtml(data.en)} · Top 500 Paid iPhone Apps</h1>
-    <p class="subtitle">Data snapshot ${escapeHtml(dataDate)} · ${rkNum(rows.length)} ranked rows (${rkNum(official)} exact Apple RSS head + ${rkNum(estCount)} estimated ≈) · currency ${escapeHtml(data.cur || 'USD')} · Avg price ≈${avgUsd.toFixed(2)} · ${rkNum(newCount)} new entries today.</p>
+    <p class="subtitle">Data snapshot ${escapeHtml(dataDate)} · ${rkNum(rows.length)} ranked rows (${rkNum(official)} exact Apple RSS head + ${rkNum(estCount)} estimated ≈) · currency ${escapeHtml(data.cur || 'USD')} · Avg price ≈$${avgUsd.toFixed(2)} · ${rkNum(newCount)} new entries today.</p>
     <p><b>Top 10:</b> ${escapeHtml(top10)}.</p>
     <div class="rk-chips"><a class="rk-chip active" href="/rankings/${cc}/">Overall Top 500</a>${genreChips}</div>
     <div class="rk-box"><h2>今日速览 / ${escapeHtml(data.en)} snapshot</h2>
-      <p><b>#1:</b> ${RK_APP_PAGE_IDS.has(String(rows[0][1])) ? `<a href="/app/${String(rows[0][1])}/">${escapeHtml(top1.name)}</a>` : `<a href="${escapeHtml(apps[String(rows[0][1])]?.storeUrl || appStoreLink(String(rows[0][1])))}" target="_blank" rel="noopener nofollow">${escapeHtml(top1.name)}</a>`} (${escapeHtml(top1.developer || '—')}) — ${escapeHtml(String(rows[0][2] || ''))}${Number(rows[0][3]) > 0 ? ` ≈${Number(rows[0][3]).toFixed(2)}` : ''}. <b>New entries:</b> ${rkNum(newCount)} apps entered the paid Top 500 vs the previous snapshot.</p>
+      <p><b>#1:</b> ${RK_APP_PAGE_IDS.has(String(rows[0][1])) ? `<a href="/app/${String(rows[0][1])}/">${escapeHtml(top1.name)}</a>` : `<a href="${escapeHtml(apps[String(rows[0][1])]?.storeUrl || appStoreLink(String(rows[0][1])))}" target="_blank" rel="noopener nofollow">${escapeHtml(top1.name)}</a>`} (${escapeHtml(top1.developer || '—')}) — ${escapeHtml(String(rows[0][2] || ''))}${Number(rows[0][3]) > 0 ? ` ≈$${Number(rows[0][3]).toFixed(2)}` : ''}. <b>New entries:</b> ${rkNum(newCount)} apps entered the paid Top 500 vs the previous snapshot.</p>
       ${risers.length ? `<p><b>Top risers:</b> ${risers.map((r) => `${escapeHtml(rkAppMeta(String(r[1])).name)} (${r[0]}, ▲${r[4]})`).join(' · ')}.</p>` : ''}
       <p>Browse the <a href="/rankings/">40-country rankings hub</a>, the <a href="/category/">14 category hubs</a>, or today's <a href="/daily/">daily ranking report</a>.</p>
     </div>
