@@ -2186,6 +2186,20 @@ ${renderFooter(dataDate)}`;
 //    4 filter dimensions ONLY: 墙型 / 试用期 / 价格锚点 / 品类
 // ---------------------------------------------------------------------------
 
+const PAYWALL_EXTRA_GENRES = {
+  '6003': { slug: 'travel', zh: '旅游' },
+  '6004': { slug: 'sports', zh: '体育' },
+  '6006': { slug: 'reference', zh: '参考' },
+  '6009': { slug: 'news', zh: '新闻' },
+  '6010': { slug: 'navigation', zh: '导航' },
+  '6020': { slug: 'medical', zh: '医疗' },
+  '6021': { slug: 'magazines', zh: '报刊杂志' },
+  '6023': { slug: 'food-drink', zh: '美食佳饮' },
+  '6024': { slug: 'shopping', zh: '购物' },
+  '6026': { slug: 'developer-tools', zh: '开发者工具' },
+  '6027': { slug: 'graphics-design', zh: '图形与设计' },
+};
+
 {
   const canonicalPath = '/paywall/';
   const paywallItems = teardownDocs.map((td) => {
@@ -2220,8 +2234,9 @@ ${renderFooter(dataDate)}`;
     else if (usd <= 14.99) anchor = '$7.00–$14.99';
 
     const gObj = genreById.get(td.genreId);
-    const catSlug = gObj?.slug || 'other';
-    const catZh = gObj?.zh || (app?.genreName || '其他');
+    const extraGenre = PAYWALL_EXTRA_GENRES[td.genreId];
+    const catSlug = gObj?.slug || extraGenre?.slug || 'other';
+    const catZh = gObj?.zh || extraGenre?.zh || '其他';
 
     return {
       slug: td.slug,

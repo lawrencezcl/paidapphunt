@@ -2611,6 +2611,19 @@ const RANKINGS_GENRES = [
   { id: '6001', slug: 'weather', name: 'Weather', zh: '天气' },
 ];
 const RANKINGS_GENRE_BY_ID = new Map(RANKINGS_GENRES.map((g) => [g.id, g]));
+const EXTRA_RANKINGS_GENRE_NAMES = {
+  '6003': 'Travel',
+  '6004': 'Sports',
+  '6006': 'Reference',
+  '6009': 'News',
+  '6010': 'Navigation',
+  '6020': 'Medical',
+  '6021': 'Magazines & Newspapers',
+  '6023': 'Food & Drink',
+  '6024': 'Shopping',
+  '6026': 'Developer Tools',
+  '6027': 'Graphics & Design',
+};
 
 let rankingsManifest = null;
 try {
@@ -2629,8 +2642,17 @@ function rkNum(n) {
 
 function rkAppMeta(id) {
   const app = apps[id];
-  if (app) return { name: app.name || `App ${id}`, developer: app.developer || '', genreId: String(app.genreId || ''), rating: app.rating, ratingCount: app.ratingCount };
-  return { name: `App ${id}`, developer: '', genreId: '', rating: 0, ratingCount: 0 };
+  if (app) {
+    return {
+      name: app.name || `App ${id}`,
+      developer: app.developer || '',
+      genreId: String(app.genreId || ''),
+      genreName: String(app.genreName || ''),
+      rating: app.rating,
+      ratingCount: app.ratingCount,
+    };
+  }
+  return { name: `App ${id}`, developer: '', genreId: '', genreName: '', rating: 0, ratingCount: 0 };
 }
 
 const RK_APP_PAGE_IDS = new Set(topAppIds.map((id) => String(id)));
@@ -2678,7 +2700,8 @@ function rkTableHtml(rows, { showGenre = true, cur = 'USD' } = {}) {
     let gc = '';
     if (showGenre) {
       const gm = RANKINGS_GENRE_BY_ID.get(app.genreId);
-      gc = '<td>' + (gm ? '<a href="/category/' + gm.slug + '/">' + escapeHtml(gm.name) + '</a>' : app.genreId ? escapeHtml(app.genreId) : '—') + '</td>';
+      const fallbackGenre = app.genreName || EXTRA_RANKINGS_GENRE_NAMES[app.genreId] || app.genreId;
+      gc = '<td>' + (gm ? '<a href="/category/' + gm.slug + '/">' + escapeHtml(gm.name) + '</a>' : fallbackGenre ? escapeHtml(fallbackGenre) : '—') + '</td>';
     }
     body += '<tr><td>' + r + (isEst ? '<i>≈</i>' : '') + '</td><td>' + rkNameHtml(id, app) + '</td>' + gc +
       '<td>' + rkPriceHtml(p, usd, isEst, cur) + '</td><td>' + rkRatingHtml(app) + '</td><td>' + rkDeltaHtml(d, isEst) + '</td></tr>';
