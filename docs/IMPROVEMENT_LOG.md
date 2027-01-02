@@ -221,29 +221,6 @@ Each run ships 1–2 small, verified improvements, logs exact checks, and queues
 
 ---
 
-## 2027-01-02 02:42 UTC / 2027-01-02 10:42 CST (Cycle 12, synced to `a718d8f`)
-- **Live health probe (`https://paidapphunt.com/`)**:
-  - `/` `200` (`7,545 B`), `/rankings/` `200` (`45,459 B`), `/daily/` `200` (`29,684 B`), `/ppp/` `200` (`196,738 B`), `/paywall/` `200` (`213,364 B`), `/analytics/` `200` (`42,400 B`)
-  - `/rss/price-drops.xml` `200` (`8,141 B`), `/api/badge/904237743.svg` `200` (`1,203 B`), `/api/card/904237743.svg` `200` (`3,414 B`)
-  - `/sitemap.xml` `200` (`202,816 B`), `/llms-full.txt` `200` (`20,508 B` <= `102,400 B`)
-  - `http://paidapphunt.com/` -> `301 https://paidapphunt.com/`; `Content-Security-Policy-Report-Only` active.
-  - `/api/analytics/overview?days=30`: `views.total=47`, `views.uniqueVisitors=39`, `views.trackedArticles=37`; `search.total=6`, `search.uniqueQueries=4`, `search.zeroResultTotal=2` (`zzzzzz_not_exist`), `search.clicks=1` (`ctr=16.7%`).
-  - Pulled `a718d8f` (15 new teardowns, bringing corpus to 220 teardowns + 8 daily reports = 228 docs; `fulltext-index.json` raw `6,692,773 B`).
-- **Fixed (2 items)**:
-  1. `scripts/build-static.mjs`: Updated `rkAppMeta()` + `rkTableHtml()` with `genreName` and `EXTRA_RANKINGS_GENRE_NAMES` (`6003` Travel, `6004` Sports, `6006` Reference, `6009` News, `6010` Navigation, `6020` Medical, `6021` Magazines & Newspapers, `6023` Food & Drink, `6024` Shopping, `6026` Developer Tools, `6027` Graphics & Design), eliminating all **274** raw numeric `<td>60xx</td>` genre cells across the 40 country Top-500 `/rankings/*/` pages.
-  2. `scripts/build-growth.mjs`: Added `PAYWALL_EXTRA_GENRES` (`travel`/`旅游`, `sports`/`体育`, `navigation`/`导航`, `medical`/`医疗`, `graphics-design`/`图形与设计`, etc.) in `/paywall/` index generation so the 15 teardowns outside the 14 chart categories no longer collapse into a single `'other'` filter option mislabeled `"Graphics & Design"` in English inside `#pw-cat`.
-- **Verification**:
-  - `npm run lint`: `tsc --noEmit` exited 0.
-  - `npm test`: `44/44` passed (`0` failed, `0` skipped).
-  - `npm run build`: exited 0 (`40` markets / `286,040` rows; `teardowns=220`, `fulltext=228` docs; Vite entry `456.34 kB` / `149.32 kB` gz; `vs={total:18, indexable:14, noindex:4}`; `paywall=220`; `llms-full.txt=20508 B`; `sitemapUrls=1153`).
-  - Full `dist/` audit across `1,161` HTML files: `rawGenreCells=0`, `missingGtm=0`, `icuHits=0`, `jsonLdErrs=0`; `dist/sitemap.xml` `1,153` URLs (`0` `/market/`, `0` `/tag/genre-`); `dist/paywall/index.html` `#pw-cat` cleanly lists all 19 Chinese categories.
-- **Next queued items**:
-  1. Verify zero `Content-Security-Policy-Report-Only` console violations in an interactive Hub browser session (checking `GTM-5WTTQ959` tags & `/paywall/` icons) before updating/promoting `Content-Security-Policy` in `public/_headers`.
-  2. Monitor `/api/analytics/overview` search telemetry as organic queries accumulate and watch `fulltext-index.json` growth (`6,692,773 B` raw at 228 docs) if corpus keeps scaling at +15 articles/day.
-  3. Monitor `02:00 UTC` daily sync (`global-charts.json` still at `2027-01-01`; check next `2027-01-02` charts sync) and `llms-full.txt` byte budget (`20,508 B` / `102,400 B`).
-
----
-
 ## 2027-01-01 20:41 UTC / 2027-01-02 04:41 CST (Cycle 11, synced to `45cc1ed`)
 - **Live health probe (`https://paidapphunt.com/`)**:
   - `/` `200` (`6,969 B`), `/rankings/` `200` (`45,459 B`), `/daily/` `200` (`29,684 B`), `/ppp/` `200` (`196,738 B`), `/paywall/` `200` (`202,521 B`), `/analytics/` `200` (`42,400 B`)
