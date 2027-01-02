@@ -1,5 +1,89 @@
 [
   {
+    "date": "2027-01-02",
+    "fetchedAt": "2027-01-02T08:50:44.226Z",
+    "durationMs": 430666,
+    "countryCount": 40,
+    "feedsOk": 668,
+    "feedsTotal": 668,
+    "categoryFeeds": 560,
+    "totalRows": 75755,
+    "uniqueApps": 11436,
+    "newEntries": 11861,
+    "rankMovers": 52045,
+    "hasBaseline": true,
+    "avgPaidUsd": 6.1,
+    "paidAllAvgRows": 500,
+    "paidAllGte500": 40,
+    "paidAllGte200": 40,
+    "amtCountries": 0,
+    "enrichmentStats": {
+      "totalUnique": 11436,
+      "attempted": 11436,
+      "valid": 9608,
+      "trueZero": 1828,
+      "missing": 0,
+      "regionalRecovered": 2270,
+      "cacheReused": 0
+    },
+    "topRisers": [
+      {
+        "id": "6843968817",
+        "name": "Every Last Grain Multiplayer",
+        "countryCode": "TW",
+        "chartKey": "paid:all",
+        "rank": 17,
+        "delta": 449,
+        "priceLabel": "$90.00"
+      },
+      {
+        "id": "1446399911",
+        "name": "Tap Roulette - Decision Maker",
+        "countryCode": "MY",
+        "chartKey": "paid:all",
+        "rank": 42,
+        "delta": 447,
+        "priceLabel": "RM4.90"
+      },
+      {
+        "id": "932747118",
+        "name": "Shadowrocket",
+        "countryCode": "FI",
+        "chartKey": "paid:all",
+        "rank": 67,
+        "delta": 425,
+        "priceLabel": "2,99 €"
+      },
+      {
+        "id": "623690732",
+        "name": "Calzy",
+        "countryCode": "IN",
+        "chartKey": "paid:all",
+        "rank": 70,
+        "delta": 417,
+        "priceLabel": "₹ 95"
+      },
+      {
+        "id": "6852348881",
+        "name": "Dirt Town!",
+        "countryCode": "MY",
+        "chartKey": "paid:all",
+        "rank": 81,
+        "delta": 407,
+        "priceLabel": "RM14.90"
+      },
+      {
+        "id": "6836664058",
+        "name": "Neighbor Or Not",
+        "countryCode": "CL",
+        "chartKey": "paid:all",
+        "rank": 44,
+        "delta": 399,
+        "priceLabel": "$2.990"
+      }
+    ]
+  },
+  {
     "date": "2027-01-01",
     "fetchedAt": "2027-01-01T09:23:46.525Z",
     "durationMs": 420885,
